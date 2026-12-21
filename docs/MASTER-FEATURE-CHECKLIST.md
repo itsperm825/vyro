@@ -125,9 +125,9 @@ All project-wide operations must respect locked clips/tracks, support Undo/Redo,
 
 | Milestone | Scope |
 | :--- | :--- |
-| **Phase 1D (Verification Pending)** | Stable multi-track preview & playback, local HTTP Range server + QSV/x264 proxy fallback, playhead sync + Follow, strict contextual Inspector. |
-| **Phase 1E (Verification Pending)** | Atomic save, revision guard, `.bak` crash recovery, autosave, native `X` close-to-Homepage, multi-timeline persistence. |
-| **Phase 1F (Next — Not Implemented)** | FFmpeg MP4 H.264/AAC export (Intel QSV + CPU fallback, settings, progress, cancel). |
+| **Phase 1D (Accepted — Verified)** | Stable multi-track preview & playback, local HTTP Range server + QSV/x264 proxy fallback, playhead sync + Follow, strict contextual Inspector. |
+| **Phase 1E (Accepted — Verified)** | Atomic save, revision guard, `.bak` crash recovery, autosave, native `X` close-to-Homepage, multi-timeline persistence. |
+| **Phase 1F (In Progress)** | FFmpeg MP4 H.264/AAC export (Intel QSV + CPU fallback, settings, progress, cancel). |
 | **Phase 1G (Blocked on 1F)** | Full end-to-end integration test with real footage & standalone foundation release. |
 | **Phase 2** | Proxy workflow, media management enhancements, audio mixer, text/title engine. |
 | **Phase 3** | Standard Speed, Speed Curves, Keyframe Engine, Animation Presets, Velocity Effects, Basic/HSL/Curves/Color Wheels, Adjustment Masks, Local Preset Registry. |

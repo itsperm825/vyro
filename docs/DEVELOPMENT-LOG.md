@@ -2,6 +2,17 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-21 — Phase 1D & 1E Accepted (User Manual Desktop Verification)
+- All 7 manual acceptance checks PASSED on native Windows desktop:
+  1. Video playback for ≥30 seconds.
+  2. Audio and video synchronization.
+  3. Playhead synchronization.
+  4. Play, Pause, and Scrubbing.
+  5. Multi-Timeline switching.
+  6. Autosave and close-to-homepage behavior.
+  7. Project reopening with all edits preserved.
+- Checkpoint committed as accepted Phase 1D–1E foundation prior to implementing Phase 1F (Export Engine).
+
 ## 2026-12-21 — Phase 1 Development Audit & Feature Freeze
 - Audited all `src/`, `src-tauri/src/`, `docs/`, automated tests (**39 Vitest / 18 Cargo**), and standalone release (`D:\VyroDev\cache\target\release\vyro.exe`, `10.03 MB`).
 - Confirmed workspace was not yet under Git version control; initialized local Git repository with `.gitignore` excluding build outputs, caches, and user media/projects, and recorded Feature Freeze checkpoint commit.

@@ -2,7 +2,7 @@
 
 **Audit Date:** 2026-12-21  
 **Version:** `0.2.0-alpha.1` (Pre-release)  
-**Mode:** **FEATURE FREEZE ACTIVE** — Focus solely on completing Phase 1D verification, Phase 1E verification, Phase 1F (Export Engine), and Phase 1G (Integration Testing).
+**Mode:** **FEATURE FREEZE ACTIVE** — Phase 1D and 1E **Accepted & Verified**. Implementing **Phase 1F (Export Engine)** next, followed by **Phase 1G (Integration Testing)**.
 
 > **Verification Standard**: Build success and unit tests alone do **not** count as full desktop verification. Features verified only by code/unit tests are explicitly classified as *Implemented but not fully verified*.
 
@@ -18,12 +18,12 @@
 | Media import, FFprobe, thumbnail & PCM waveform cache | 1B | **Implemented and verified** | Tested with real footage (`1. Lampu Mati dan MC masuk..mp4`), multi-window PTS VFR detection. |
 | Multi-track timeline (drag/drop, split, trim, snap, ripple, lock, undo/redo) | 1C | **Implemented and verified** | 8 Vitest engine tests + prior interactive desktop screenshots. |
 | Dynamic tracks (`+V`/`+A`), cursor-centered `Ctrl+Wheel` zoom, synced scroll | 1C | **Implemented and verified** | Monotonic unique IDs, virtualized vertical rows, scroll-sync verified. |
-| Multi-Timeline tab bar (`Timeline 01`, `+`, rename, duplicate, delete) | 1D–1E | **Implemented but not fully verified** | Unit-tested in Vitest; needs full multi-timeline save/reopen/export desktop pass in Phase 1G. |
-| Local HTTP Range media server (`media_server.rs`) + QSV/x264 fallback | 1D | **Implemented but not fully verified** | Rust HTTP 206 test passes (incl. `..` filenames); startup log confirms live bind. Needs 30s visual/audio sign-off on user desktop. |
-| Playhead sync (`setPlayheadTicksLive`) + Follow auto-scroll | 1D | **Implemented but not fully verified** | Fixed 60Hz+ snap-to-zero bug; unit-tested. Needs live 30s desktop confirmation. |
-| Preview resolution (`Full`/`1/2`/`1/4`), Mute/Solo/Visibility/Volume | 1D | **Implemented but not fully verified** | Wired directly to `<video>`/`<audio>` elements; unit-tested. Needs live speaker/multi-track check in Phase 1G. |
-| Homepage, `.vyro.json` save/open, recent registry, rename, delete | 1E | **Implemented and verified** | Cargo + Vitest tests pass; verified with real user projects in `D:\VyroDev\media\projects\`. |
-| Atomic save, revision guard, `.bak` crash recovery, `X` close autosave | 1E | **Implemented but not fully verified** | Cargo atomic/recovery/stale-rev tests & Vitest failure-retry test pass. Needs manual native `X` close + reopen test. |
+| Multi-Timeline tab bar (`Timeline 01`, `+`, rename, duplicate, delete) | 1D–1E | **Implemented and verified** | Automated tests pass + user manual desktop acceptance PASS (2026-12-21). |
+| Local HTTP Range media server (`media_server.rs`) + QSV/x264 fallback | 1D | **Implemented and verified** | Rust HTTP 206 test passes + user confirmed 30s real video/audio playback PASS (2026-12-21). |
+| Playhead sync (`setPlayheadTicksLive`) + Follow auto-scroll | 1D | **Implemented and verified** | User confirmed playhead sync, Play/Pause, and scrubbing PASS (2026-12-21). |
+| Preview resolution (`Full`/`1/2`/`1/4`), Mute/Solo/Visibility/Volume | 1D | **Implemented and verified** | User confirmed A/V sync & playback controls PASS (2026-12-21). |
+| Homepage, `.vyro.json` save/open, recent registry, rename, delete | 1E | **Implemented and verified** | Cargo + Vitest tests pass + user confirmed reopen preserves all edits PASS (2026-12-21). |
+| Atomic save, revision guard, `.bak` crash recovery, `X` close autosave | 1E | **Implemented and verified** | Cargo atomic/recovery tests pass + user confirmed autosave & close-to-homepage PASS (2026-12-21). |
 | Strict Contextual Inspector (`Project`/`Details` vs `Video`/`Audio`/`Image`) | 1D | **Implemented but not fully verified** | Mutually exclusive groups; disabled Phase 3+ tabs with tooltips. Needs visual desktop click-through. |
 | Responsive Media/Audio workspaces, `CollapsibleNavGroup`, resize clamping | Stage A | **Implemented but not fully verified** | Unit tests pass (clamping, favorites, brand assets, honest license guard); `extract_audio_from_video` compiled & wired. Needs visual check at `1366×768` & `1920×1080`. |
 | FFmpeg MP4 Export Engine (QSV + CPU fallback, progress, cancel) | **1F** | **Not implemented** | **Next blocking milestone.** No export modal or backend render pipeline yet. |

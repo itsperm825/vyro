@@ -3,6 +3,9 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Accepted
+- **Phase 1D & 1E Manual Desktop Acceptance PASSED** (2026-12-21): 30s+ video playback, A/V sync, playhead sync, Play/Pause/Scrubbing, Multi-Timeline switching, autosave + close-to-homepage, and project reopening with edits preserved.
+
 ### Fixed
 - **Critical Playback & Playhead Synchronization Fix**:
   - Replaced `asset://` video streaming with a local authenticated Rust HTTP/1.1 Range streaming server (`src-tauri/src/media_server.rs` on `127.0.0.1:0` with `206 Partial Content` and CORS headers), fixing WebView2 playback failures on large MP4s and filenames containing `..` (e.g. `1. Lampu Mati dan MC masuk..mp4`).
