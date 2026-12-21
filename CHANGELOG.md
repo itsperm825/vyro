@@ -3,6 +3,11 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Added
+- **Phase 1F — FFmpeg MP4 Export Engine**:
+  - Active-timeline multi-track MP4 H.264/AAC export (`src-tauri/src/export.rs`, `ExportModal.tsx`, `TopBar` Export button, `File → Export Video…`).
+  - Intel QSV (`h264_qsv`) hardware encoding with automatic CPU (`libx264`) fallback, resolution (`720p`/`1080p`/`4K`), FPS, quality (`Draft`/`Standard`/`High`), live progress events, cancellation, source-file overwrite protection, and close-guard integration.
+
 ### Accepted
 - **Phase 1D & 1E Manual Desktop Acceptance PASSED** (2026-12-21): 30s+ video playback, A/V sync, playhead sync, Play/Pause/Scrubbing, Multi-Timeline switching, autosave + close-to-homepage, and project reopening with edits preserved.
 

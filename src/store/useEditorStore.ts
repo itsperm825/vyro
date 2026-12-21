@@ -347,7 +347,7 @@ export interface EditorState {
   mediaPanelWidth: number;
   inspectorPanelWidth: number;
   timelineHeight: number;
-  activeModal: "about" | "diagnostics" | "shortcuts" | null;
+  activeModal: "about" | "diagnostics" | "shortcuts" | "export" | null;
   clipboardClips: TimelineClip[];
 
   // Media Library state (Phase 1B — non-destructive references)
@@ -447,7 +447,7 @@ export interface EditorState {
   saveWorkspaceLayout: () => void;
   restoreWorkspaceLayout: () => void;
   resetLayout: () => void;
-  setActiveModal: (modal: "about" | "diagnostics" | "shortcuts" | null) => void;
+  setActiveModal: (modal: "about" | "diagnostics" | "shortcuts" | "export" | null) => void;
   copySelectedClips: () => number;
   cutSelectedClips: () => number;
   pasteClipsAtPlayhead: () => number;

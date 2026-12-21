@@ -2,6 +2,12 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-21 — Phase 1F Implemented (FFmpeg Export Engine)
+- Added `src-tauri/src/export.rs` with multi-track video/image/audio FFmpeg `filter_complex`, gap black canvas, trim/volume/mute/solo/visibility support, Intel QSV (`h264_qsv`) with automatic CPU (`libx264`) fallback, `-progress pipe:1` event streaming, `taskkill` cancellation, and source-media overwrite guard.
+- Added `ExportModal.tsx` (TopBar `Export` + `File → Export Video…`), connected to `activeBackgroundJobs` close guard.
+- Automated test `exports_real_trimmed_multitrack_mp4_and_verifies_with_ffprobe` PASSED: `D:\VyroDev\media\exports\phase1f-autotest.mp4` (`1280×720`, `30/1 fps`, `4.000s`, H.264/AAC, `837,728 bytes`, **QSV `1.058s`**).
+- Waiting for user acceptance before proceeding to Phase 1G.
+
 ## 2026-12-21 — Phase 1D & 1E Accepted (User Manual Desktop Verification)
 - All 7 manual acceptance checks PASSED on native Windows desktop:
   1. Video playback for ≥30 seconds.

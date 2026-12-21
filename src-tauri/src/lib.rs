@@ -1,5 +1,6 @@
 pub mod asset_library;
 pub mod brand;
+pub mod export;
 pub mod hardware;
 pub mod media;
 pub mod media_server;
@@ -9,7 +10,7 @@ pub mod timebase;
 
 use brand::{get_brand, BrandIdentity};
 use hardware::{collect_diagnostics, SystemDiagnostics};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use media::{clear_cache, get_cache_stats, import_media_batch, CacheStats, ImportMediaResult};
 use projects::{
     create_project_in, default_projects_dir, delete_project_in, list_recent_projects_in,
@@ -144,6 +145,25 @@ async fn extract_audio_from_video(
 }
 
 #[tauri::command]
+async fn export_timeline_video(
+    app: tauri::AppHandle,
+    request: export::ExportRequest,
+) -> Result<export::ExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        export::execute_export(request, |progress| {
+            let _ = app.emit("export:progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| format!("Export task panicked: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_timeline_export() {
+    export::cancel_active_export();
+}
+
+#[tauri::command]
 fn log_frontend_event(stage: String, message: String) {
     startup_log::log_line(&format!("FE:{stage}"), &message);
 }
@@ -217,6 +237,8 @@ pub fn run() {
             save_asset_registry,
             list_space_entries,
             extract_audio_from_video,
+            export_timeline_video,
+            cancel_timeline_export,
             log_frontend_event,
             get_dev_validation_stage,
             write_dev_validation_report

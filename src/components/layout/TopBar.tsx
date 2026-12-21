@@ -1,6 +1,7 @@
 import {
   Activity,
   Cpu,
+  Download,
   Home,
   Info,
   PanelLeft,
@@ -231,6 +232,16 @@ export function TopBar() {
           }`}
         >
           <PanelRight className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveModal("export")}
+          className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium bg-sky-600 hover:bg-sky-500 text-white transition-colors cursor-pointer"
+          title="Export active timeline to MP4 (H.264 / AAC)"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Export</span>
         </button>
 
         <button

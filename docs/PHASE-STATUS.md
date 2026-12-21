@@ -26,7 +26,7 @@
 | Atomic save, revision guard, `.bak` crash recovery, `X` close autosave | 1E | **Implemented and verified** | Cargo atomic/recovery tests pass + user confirmed autosave & close-to-homepage PASS (2026-12-21). |
 | Strict Contextual Inspector (`Project`/`Details` vs `Video`/`Audio`/`Image`) | 1D | **Implemented but not fully verified** | Mutually exclusive groups; disabled Phase 3+ tabs with tooltips. Needs visual desktop click-through. |
 | Responsive Media/Audio workspaces, `CollapsibleNavGroup`, resize clamping | Stage A | **Implemented but not fully verified** | Unit tests pass (clamping, favorites, brand assets, honest license guard); `extract_audio_from_video` compiled & wired. Needs visual check at `1366×768` & `1920×1080`. |
-| FFmpeg MP4 Export Engine (QSV + CPU fallback, progress, cancel) | **1F** | **Not implemented** | **Next blocking milestone.** No export modal or backend render pipeline yet. |
+| FFmpeg MP4 Export Engine (QSV + CPU fallback, progress, cancel) | **1F** | **Implemented but not fully verified** | Real `h264_qsv` multi-track trimmed export verified via `ffprobe` (`4.000s`, `1280×720`, `30fps`, H.264/AAC, `1.058s`). Pending user desktop acceptance. |
 | End-to-End Integration Testing (import → edit → play → save → reopen → export) | **1G** | **Not implemented** | Blocked on Phase 1F completion. |
 | Proxies, Text/Titles, Audio Mixer, Stock Video/Audio Packs, Chromaprint | 2 | **Deferred** | Frozen until Phase 1G passes. |
 | Speed, Curves, Animation, Color Grading, Masks, Presets, Local AI | 3+ | **Deferred** | Frozen until Phase 2+; disabled tabs carry no fake controls. |

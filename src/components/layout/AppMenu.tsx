@@ -52,6 +52,12 @@ export function AppMenu() {
             label: "Import Media…",
             onSelect: () => void s.importViaDialog(),
           },
+          {
+            type: "item",
+            id: "file-export",
+            label: "Export Video…",
+            onSelect: () => s.setActiveModal("export"),
+          },
         ],
       },
       {

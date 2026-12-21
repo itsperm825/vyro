@@ -283,3 +283,74 @@ export async function extractAudioFromVideo(
     lowMemoryMode,
   });
 }
+
+export interface ExportProgressEvent {
+  percent: number;
+  outTimeSeconds: number;
+  fps: number;
+  speed: string;
+  encoder: string;
+  stage: string;
+}
+
+export interface ExportResult {
+  outputPath: string;
+  encoderUsed: string;
+  usedCpuFallback: boolean;
+  durationSeconds: number;
+  width: number;
+  height: number;
+  fps: number;
+  fileSizeBytes: number;
+  elapsedMs: number;
+}
+
+export async function chooseExportPathDialog(
+  defaultFileName: string
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    throw new Error("Export dialog requires the VYRO desktop runtime.");
+  }
+  const clean = defaultFileName.endsWith(".mp4")
+    ? defaultFileName
+    : `${defaultFileName}.mp4`;
+  const selected = await save({
+    title: "Export Video — VYRO",
+    defaultPath: `D:\\VyroDev\\media\\exports\\${clean}`,
+    filters: [{ name: "MP4 Video (H.264 / AAC)", extensions: ["mp4"] }],
+  });
+  return selected ?? null;
+}
+
+export async function startTimelineExport(request: {
+  outputPath: string;
+  width: number;
+  height: number;
+  fps: number;
+  encoderMode: "auto" | "qsv" | "cpu";
+  quality: "draft" | "standard" | "high";
+  tracks: { id: string; kind: string; muted: boolean; solo: boolean; visible: boolean }[];
+  clips: {
+    id: string;
+    assetId: string;
+    trackId: string;
+    mediaType: string;
+    startTicks: number;
+    durationTicks: number;
+    sourceInTicks: number;
+    enabled?: boolean;
+    muted?: boolean;
+    volume?: number;
+  }[];
+  assets: { id: string; filePath: string; mediaType: string; hasAudio: boolean }[];
+}): Promise<ExportResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Export requires the VYRO desktop runtime.");
+  }
+  return invoke<ExportResult>("export_timeline_video", { request });
+}
+
+export async function cancelTimelineExport(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke<void>("cancel_timeline_export");
+}

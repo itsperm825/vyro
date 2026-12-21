@@ -94,7 +94,7 @@ All project-wide operations must respect locked clips/tracks, support Undo/Redo,
 - [x] Shared project-level Media Library across all timelines
 - [x] Safe playback pause & resource release when switching timelines
 - [x] Multi-timeline persistence in `.vyro.json` + automatic migration of legacy single-timeline projects into `Timeline 01`
-- [ ] Active timeline independent export *(Phase 1F)*
+- [x] Active timeline independent export *(Phase 1F — pending user acceptance)*
 
 ---
 

@@ -11,6 +11,7 @@ import { HomePage } from "./components/home/HomePage";
 import { InspectorPanel } from "./components/inspector/InspectorPanel";
 import { TopBar } from "./components/layout/TopBar";
 import { MediaBrowser } from "./components/media/MediaBrowser";
+import { ExportModal } from "./components/modals/ExportModal";
 import { KeyboardShortcutsModal } from "./components/modals/KeyboardShortcutsModal";
 import { UnsavedChangesModal } from "./components/modals/UnsavedChangesModal";
 import { WorkspaceModals } from "./components/modals/WorkspaceModals";
@@ -341,6 +342,7 @@ export function App() {
         <>
           <HomePage />
           <WorkspaceModals />
+          <ExportModal />
           <KeyboardShortcutsModal />
         </>
       ) : (
@@ -384,6 +386,7 @@ export function App() {
           />
           <TimelinePanel />
           <WorkspaceModals />
+          <ExportModal />
           <KeyboardShortcutsModal />
           <UnsavedChangesModal />
 
