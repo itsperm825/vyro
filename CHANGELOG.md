@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
+The project uses semantic versioning in pre-release state while the editing foundation is under active development.
+
+### Fixed
+- **Critical Playback & Playhead Synchronization Fix**:
+  - Replaced `asset://` video streaming with a local authenticated Rust HTTP/1.1 Range streaming server (`src-tauri/src/media_server.rs` on `127.0.0.1:0` with `206 Partial Content` and CORS headers), fixing WebView2 playback failures on large MP4s and filenames containing `..` (e.g. `1. Lampu Mati dan MC masuk..mp4`).
+  - Added automatic FFmpeg H.264/AAC preview proxy fallback (`generate_preview_fallback`, Intel QSV with `libx264` CPU fallback) for codecs WebView2 cannot decode natively.
+  - Fixed the 60Hz/144Hz playhead trap where `setPlayheadTicks` snapped `< 0.5 frame` deltas back to `0` on every animation frame; replaced with one authoritative wall-clock playback timer (`originWallMs + originTicks`) driving `setPlayheadTicksLive` smoothly without drift.
+  - Added optional timeline `Follow` (auto-scroll) toggle keeping the red playhead in view during playback.
+- **Multi-Timeline / Multi-Sequence Editing**:
+  - Added horizontal Timeline Tab Bar above the timeline toolbar (`Timeline 01`, `+`, switch, rename, duplicate, delete with explicit confirmation).
+  - Independent per-timeline tracks, clips, markers, playhead, selection, Undo/Redo history, zoom, and duration with shared project Media Library, persisted in `.vyro.json` with automatic migration for existing single-timeline projects.
+- **Media & Audio Workspace — Stage A**:
+  - Added compact horizontal `Media | Audio` navigation with collapsible secondary sidebar.
+  - Added unified local asset registry (`src-tauri/src/asset_library.rs` → `D:\VyroDev\media\library\asset-registry.json`) for favorites, metadata, Brand Assets (color/logo/font/media), Collections, and custom Music/SFX categories.
+  - Added Media sorting (`Name`, `Dur`, `Size`, `Type`), Favorites, Brand Assets, local Spaces (`Projects`, `Exports`, `Collections`, `Shared`, `Backups`), and 14-category Stock Video view.
+  - Added Audio Workspace (`AudioWorkspace.tsx`) with local audio preview, real waveform, Music (26+ extensible categories), SFX (16 categories), VYRO Sound, real FFmpeg audio extraction (`extract_audio_from_video`), and metadata-based License Checker (`License Verified` requires both `licenseName` and `source`).
+
+## [0.2.0-alpha.2] — Phase 1E (Automatic Project Lifecycle, Autosave & Crash Recovery)
+### Added
+- Contextual native window close (`X` button) interception:
+  - Inside the editor: automatically saves the project, waits for completion, returns to the VYRO Homepage, refreshes Recent Projects, and releases playback/media resources.
+  - On the homepage: closes VYRO normally.
+  - On save failure: keeps the editor open with project state preserved and presents **Retry**, **Save As…**, and **Cancel** recovery options.
+- Automatic project saving:
+  - Debounced autosave (2.5s after edits settle), periodic 30s autosave when dirty, autosave before returning home / opening another project / creating a new project, plus manual `Ctrl+S`.
+  - Serialized frontend save queue + monotonic `projectRevision` tracking (skips redundant disk writes and rejects stale revisions).
+  - Minimal save status indicator (`Saving...`, `Saved`, `Save failed`) in the editor Top Bar.
+  - Active background job guard (`activeBackgroundJobs`) preventing unsafe exits during future export/AI tasks.
+- Safe Rust persistence (`src-tauri/src/projects.rs`):
+  - Process-wide I/O mutex, atomic temp-file + `sync_all` replacement, `.bak` recovery snapshots, and automatic crash recovery on load if a primary `.vyro.json` file is corrupted or truncated.
+  - Timeline duration badge on Homepage Recent Projects cards.
+
+## [0.2.0-alpha.1] — Phase 1D (Preview & Playback Engine)
+### Added
+- Real multi-track Program Monitor preview and playback engine (`src/lib/playbackEngine.ts`, `PreviewViewport.tsx`):
+  - Play/Pause (`Spacebar`), Stop, Previous/Next Frame, Jump to Start, Jump to Content End.
+  - Real video, image, and multi-track audio playback via Tauri asset protocol (Windows Media Foundation hardware decode / QSV where supported, automatic software fallback).
+  - Exact canonical rational timebase (`35,280,000 ticks/s`) source-in/source-out mapping honoring splits and trims without playing full source files.
+  - Layer ordering (upper video tracks composite over lower tracks), track visibility, and track mute/solo handling (including embedded video audio).
+  - Black frame on timeline gaps and automatic pause at actual timeline content end.
+  - Functional preview resolution selector (`Full`, `1/2`, `1/4`) scaling actual canvas compositing buffer dimensions.
+  - Low Memory Mode media element pool cap and cleanup on Stop/Pause/Home/unmount.
+  - Real-time playback FPS / dropped-frame telemetry and runtime logging to `D:\VyroDev\logs\vyro-startup.log`.
+- Log rotation (2 MB cap → `vyro-startup.log.1`) in `src-tauri/src/startup_log.rs`.
+- Phase 1E persistence, autosave, and crash recovery specification (`docs/PHASE-1E-PERSISTENCE-SPEC.md`).
+- Contextual right-side Inspector extension (`InspectorPanel.tsx`):
+  - Automatically shows Project/Details/Hardware/Layout when no clip is selected and switches back to Project when a clip is deselected or deleted.
+  - Shows clip-type contextual controls (`Video`, `Audio`, `Image`) with real Lock/Unlock, Enable/Disable, Mute/Unmute, Audio Volume (`0–100%`, wired to `PreviewViewport` playback audio with Undo/Redo and lock enforcement), and Detach Audio.
+  - Added `Details` tab reporting actual implemented project settings (name, file path, aspect ratio, resolution, FPS, color space, 8-bit canvas pipeline status, reference-only media policy, layer order, proxy status) with a Modify Project Settings action.
+- Master feature roadmap & extensible per-clip property schema (`docs/MASTER-FEATURE-CHECKLIST.md`, `src/types/editor.ts`) for Phase 3+ Speed, Animation, Color Adjustment, and local AI Tools.
+
+### Known Limitations
+- Complex real-time GPU shader effects, transitions, and native real-time 4K/8K playback are not guaranteed without proxy generation (planned for Phase 2–3).
+- H.265/HEVC preview decode inside WebView2 depends on the installed Windows HEVC Video Extension / hardware driver support.
+
+## [0.1.0-alpha.3] — Phase 1C Refinements, Homepage & Official Branding
+### Added
+- Cursor-centered `Ctrl + Mouse Wheel` timeline zoom (`[10, 400] px/s`), `Shift + Wheel` horizontal scroll, and plain wheel vertical track scrolling.
+- Virtualized dynamic video/audio tracks with collision-free monotonic IDs and unified atomic vertical scroll sync.
+- VYRO Homepage / Project Dashboard with local `.vyro.json` project creation, save/load, rename, open location, remove from recent (non-destructive), confirmed delete, missing-file flagging, and unsaved-changes navigation guard.
+- Official VYRO logo integrated across Homepage, Editor Top Bar, About dialog, and Windows multi-resolution app icons (`icon.ico`, `32x32.png`, `128x128.png`, `128x128@2x.png`).
+- Persistent startup logging and panic hook (`D:\VyroDev\logs\vyro-startup.log`).
+
+### Fixed
+- Fixed release build compilation error where debug validation commands were gated with `#[cfg(debug_assertions)]` while referenced in `tauri::generate_handler!`.
+- Fixed non-overlapping clip placement, move, trim, and duplicate policies with clear UI feedback.
+- Upgraded VFR detection to multi-window PTS sampling (start, middle, end) with B-frame reordering support.
+
+## [0.1.0-alpha.2] — Phase 1B (Media Library & Rational Timebase)
+### Added
+- Native multi-select media import, FFprobe metadata inspection, FFmpeg thumbnail caching, real PCM audio waveform extraction, and grid/list Media Browser with search & type filters.
+- Upgraded canonical rational tick timebase (`35,280,000 ticks/s`) supporting integer and NTSC frame rates (`23.976`, `29.97`, `59.94`) with exact `i128`/`BigInt` conversion.
+
+## [0.1.0-alpha.1] — Phase 1A (UI Foundation)
+### Added
+- Tauri 2 + React + TypeScript + Tailwind CSS + Zustand desktop shell with dark workspace layout, live hardware diagnostics probe, and Low Memory Mode toggle.

@@ -1,0 +1,29 @@
+# VYRO — Development Log
+
+Chronological record of verified milestones and recoverable checkpoints.
+
+## 2026-12-21 — Phase 1 Development Audit & Feature Freeze
+- Audited all `src/`, `src-tauri/src/`, `docs/`, automated tests (**39 Vitest / 18 Cargo**), and standalone release (`D:\VyroDev\cache\target\release\vyro.exe`, `10.03 MB`).
+- Confirmed workspace was not yet under Git version control; initialized local Git repository with `.gitignore` excluding build outputs, caches, and user media/projects, and recorded Feature Freeze checkpoint commit.
+- Created `docs/PHASE-STATUS.md` and `docs/DEVELOPMENT-LOG.md`. Updated `docs/MASTER-FEATURE-CHECKLIST.md`.
+- **Feature Freeze declared**: no new Phase 2/3 features until **Phase 1F (Export Engine)** and **Phase 1G (Integration Testing)** are completed and verified.
+
+## 2026-12-21 — UI & Workspace Refinements (Pre-Freeze)
+- **Strict Contextual Inspector**: mutually exclusive tab groups (`Project`/`Details` vs `Video`/`Audio`/`Image`); removed `Media`/`Hardware`/`Layout` from primary tabs; inline `Modify Project Settings` editor; disabled Phase 3+ tabs with tooltips.
+- **Responsive Media & Audio Workspaces**: single horizontal `Media | Audio` bar with scroll overflow arrows, window-relative min/max panel clamping (`360px` expanded / `240px` collapsed; reserves `>=340px` for Program Monitor), rAF-throttled splitters, `repeat(auto-fill, minmax(136px, 1fr))` responsive grid.
+- **CollapsibleNavGroup Visual Hierarchy**: parent `#20242B` / hover `#292E37` / active `#26343D`, child active `#103447` + `#28B8DD`.
+
+## 2026-12-21 — Phase 1D Playback Fix, Multi-Timeline & Media/Audio Stage A
+- Added loopback HTTP/1.1 Range media server (`src-tauri/src/media_server.rs`) supporting `206 Partial Content`, filenames with `..`, and automatic FFmpeg H.264/AAC preview proxy fallback (`h264_qsv` / `libx264`).
+- Fixed 60Hz+ playhead snap-to-zero bug with authoritative wall-clock timer + `setPlayheadTicksLive` and `Follow` auto-scroll toggle.
+- Implemented Multi-Timeline tab bar (`Timeline 01`, `+`, switch, rename, duplicate, confirmed delete) with legacy single-timeline migration.
+- Implemented Stage A unified local asset registry (`src-tauri/src/asset_library.rs`), FFmpeg `extract_audio_from_video`, Brand Assets, local Spaces, 14 Stock Video / 26+ Music / 16+ SFX categories, and honest metadata-based license checker.
+
+## 2026-12-21 — Phase 1E Automatic Project Lifecycle, Autosave & Crash Recovery
+- Intercepted native window close (`X` button) to autosave & return to Homepage from the editor, or exit cleanly from the Homepage.
+- Added monotonic `projectRevision`, serialized save queue, 2.5s debounced + 30s periodic autosave, save status indicator, and recovery modal (`Retry`, `Save As…`, `Cancel`).
+- Hardened `src-tauri/src/projects.rs` with `PROJECT_IO_LOCK`, atomic temp-file + `sync_all` replacement, `.bak` snapshots, stale-revision rejection, and automatic crash recovery.
+
+## Prior Milestones
+- **Phase 0**: Verified Rust `1.100.1`, MSVC `19.44.35230`, Windows SDK `10.0.26100.0`, FFmpeg/FFprobe `9.1-full_build`, Intel QSV H.264/H.265 PASS, CPU fallback PASS.
+- **Phase 1A–1C**: Tauri 2 shell, official VYRO logo, rational `35,280,000 ticks/s` timebase, media import & waveform/thumbnail cache, multi-track non-overlapping timeline engine, Homepage dashboard, startup logger with rotation.
