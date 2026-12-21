@@ -320,11 +320,78 @@ export function PreviewViewport() {
       }
     });
 
-    // Clear monitor to pure black (empty gaps render solid black)
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Only clear the canvas to black when the playhead is on a genuinely empty timeline gap.
+    // While clips are active, retain the last valid rendered frame until the new frame finishes decoding
+    // so rapid arrow-key frame stepping and scrubbing never flash black.
+    if (visualLayers.length === 0) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 
-    // Composite visual layers bottom-to-top (V1 -> V2 -> ...)
+    const canCompositeAllLayersNow = () => {
+      if (visualLayers.length === 0) return true;
+      return visualLayers.every((layer) => {
+        const asset = assetMap.get(layer.clip.assetId);
+        if (!asset) return false;
+        if (layer.clip.mediaType === "image") {
+          const imgEl = imagePoolRef.current.get(layer.clip.id);
+          return Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0);
+        }
+        const vidEl = videoPoolRef.current.get(layer.clip.id);
+        return Boolean(
+          vidEl &&
+            vidEl.readyState >= 2 &&
+            !vidEl.seeking &&
+            Math.abs(vidEl.currentTime - layer.sourceTimeSeconds) <= (playing ? 0.35 : 0.04)
+        );
+      });
+    };
+
+    const paintAllLayersIfReady = () => {
+      if (!canvasRef.current || seekGenRef.current !== seekGen) return;
+      const curState = useEditorStore.getState();
+      const curLayers = getActiveVisualLayers(curState.clips, curState.tracks, ticks);
+      const curAssetMap = new Map(curState.mediaAssets.map((a) => [a.id, a]));
+      if (curLayers.length === 0) {
+        const c2 = canvasRef.current.getContext("2d");
+        if (c2) {
+          c2.fillStyle = "#000000";
+          c2.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        return;
+      }
+
+      const allReady = curLayers.every((l) => {
+        if (!curAssetMap.get(l.clip.assetId)) return false;
+        if (l.clip.mediaType === "image") {
+          const imgEl = imagePoolRef.current.get(l.clip.id);
+          return Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0);
+        }
+        const vidEl = videoPoolRef.current.get(l.clip.id);
+        return Boolean(vidEl && vidEl.readyState >= 2 && !vidEl.seeking);
+      });
+      if (!allReady) return;
+
+      const c2 = canvasRef.current.getContext("2d");
+      if (!c2) return;
+      c2.fillStyle = "#000000";
+      c2.fillRect(0, 0, canvas.width, canvas.height);
+      for (const l of curLayers) {
+        if (l.clip.mediaType === "image") {
+          const imgEl = imagePoolRef.current.get(l.clip.id);
+          if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+            drawContainFit(c2, imgEl, imgEl.naturalWidth, imgEl.naturalHeight, canvas.width, canvas.height);
+          }
+        } else {
+          const vidEl = videoPoolRef.current.get(l.clip.id);
+          if (vidEl && vidEl.readyState >= 2) {
+            drawContainFit(c2, vidEl, vidEl.videoWidth, vidEl.videoHeight, canvas.width, canvas.height);
+          }
+        }
+      }
+    };
+
+    // Prepare/seek all active visual layers without wiping the currently displayed frame
     for (const layer of visualLayers) {
       const asset = assetMap.get(layer.clip.assetId);
       if (!asset) continue;
@@ -333,27 +400,9 @@ export function PreviewViewport() {
 
       if (layer.clip.mediaType === "image") {
         const img = getImageEl(layer.clip.id, srcUrl);
-        if (img.complete && img.naturalWidth > 0) {
-          drawContainFit(
-            ctx,
-            img,
-            img.naturalWidth,
-            img.naturalHeight,
-            canvas.width,
-            canvas.height
-          );
-        } else {
+        if (!img.complete || img.naturalWidth === 0) {
           img.onload = () => {
-            if (seekGenRef.current === seekGen) {
-              drawContainFit(
-                ctx,
-                img,
-                img.naturalWidth,
-                img.naturalHeight,
-                canvas.width,
-                canvas.height
-              );
-            }
+            paintAllLayersIfReady();
           };
         }
         continue;
@@ -393,47 +442,10 @@ export function PreviewViewport() {
             v.currentTime = layer.sourceTimeSeconds;
           } catch {}
         }
-
-        if (v.readyState >= 2) {
-          drawContainFit(
-            ctx,
-            v,
-            v.videoWidth,
-            v.videoHeight,
-            canvas.width,
-            canvas.height
-          );
-        }
         continue;
       }
 
-      // Paused / Scrubbing / Frame-step: seek accurately and repaint once decoded frame lands
-      const paintCurrent = () => {
-        if (!canvasRef.current || seekGenRef.current !== seekGen) return;
-        const c2 = canvasRef.current.getContext("2d");
-        if (!c2) return;
-        c2.fillStyle = "#000000";
-        c2.fillRect(0, 0, canvas.width, canvas.height);
-        const curState = useEditorStore.getState();
-        const curLayers = getActiveVisualLayers(curState.clips, curState.tracks, ticks);
-        const curAssetMap = new Map(curState.mediaAssets.map((a) => [a.id, a]));
-        for (const l of curLayers) {
-          const a = curAssetMap.get(l.clip.assetId);
-          if (!a) continue;
-          if (l.clip.mediaType === "image") {
-            const imgEl = imagePoolRef.current.get(l.clip.id);
-            if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-              drawContainFit(c2, imgEl, imgEl.naturalWidth, imgEl.naturalHeight, canvas.width, canvas.height);
-            }
-          } else {
-            const vidEl = videoPoolRef.current.get(l.clip.id);
-            if (vidEl && vidEl.readyState >= 2) {
-              drawContainFit(c2, vidEl, vidEl.videoWidth, vidEl.videoHeight, canvas.width, canvas.height);
-            }
-          }
-        }
-      };
-
+      // Paused / Scrubbing / Frame-step: seek accurately and repaint ONLY once the frame lands
       const seekStart = performance.now();
       v.onseeked = () => {
         if (seekGenRef.current !== seekGen) return;
@@ -448,7 +460,7 @@ export function PreviewViewport() {
           activeDecoders: videoPoolRef.current.size,
           hardwareHint: "Local HTTP Range + WebView2 D3D11/QSV",
         });
-        paintCurrent();
+        paintAllLayersIfReady();
       };
 
       v.onloadeddata = () => {
@@ -458,7 +470,7 @@ export function PreviewViewport() {
             v.currentTime = layer.sourceTimeSeconds;
           } catch {}
         } else {
-          paintCurrent();
+          paintAllLayersIfReady();
         }
       };
 
@@ -468,9 +480,24 @@ export function PreviewViewport() {
           v.currentTime = layer.sourceTimeSeconds;
         } catch {}
       }
+    }
 
-      if (v.readyState >= 2) {
-        drawContainFit(ctx, v, v.videoWidth, v.videoHeight, canvas.width, canvas.height);
+    // Immediate composite if every active layer is already decoded and ready (zero black flash)
+    if (visualLayers.length > 0 && canCompositeAllLayersNow()) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const layer of visualLayers) {
+        if (layer.clip.mediaType === "image") {
+          const imgEl = imagePoolRef.current.get(layer.clip.id);
+          if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+            drawContainFit(ctx, imgEl, imgEl.naturalWidth, imgEl.naturalHeight, canvas.width, canvas.height);
+          }
+        } else {
+          const vidEl = videoPoolRef.current.get(layer.clip.id);
+          if (vidEl && vidEl.readyState >= 2) {
+            drawContainFit(ctx, vidEl, vidEl.videoWidth, vidEl.videoHeight, canvas.width, canvas.height);
+          }
+        }
       }
     }
 

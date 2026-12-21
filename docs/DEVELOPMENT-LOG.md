@@ -2,6 +2,10 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-21 — Preview Flickering Fix (Frame Stepping & Scrubbing)
+- **Root Cause**: `renderFrameAt()` in `PreviewViewport.tsx` unconditionally cleared the `<canvas>` to solid black (`fillRect`) on every playhead step before WebView2's `<video>` element finished decoding the async seek (`seeking === true` / `readyState < 2`), causing a brief black flash during Left/Right Arrow stepping and scrubbing.
+- **Fix**: Retain the last valid rendered frame on the canvas while any active layer is still seeking/decoding; only clear & swap once all active visual layers are ready (`!seeking && readyState >= 2`), or when `visualLayers.length === 0` (genuinely empty timeline gap). Guarded all async `onseeked`/`onloadeddata` callbacks with `seekGenRef` to discard outdated seeks during rapid key repeat.
+
 ## 2026-12-21 — Phase 1F Implemented (FFmpeg Export Engine)
 - Added `src-tauri/src/export.rs` with multi-track video/image/audio FFmpeg `filter_complex`, gap black canvas, trim/volume/mute/solo/visibility support, Intel QSV (`h264_qsv`) with automatic CPU (`libx264`) fallback, `-progress pipe:1` event streaming, `taskkill` cancellation, and source-media overwrite guard.
 - Added `ExportModal.tsx` (TopBar `Export` + `File → Export Video…`), connected to `activeBackgroundJobs` close guard.

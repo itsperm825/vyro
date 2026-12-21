@@ -8,6 +8,9 @@ The project uses semantic versioning in pre-release state while the editing foun
   - Active-timeline multi-track MP4 H.264/AAC export (`src-tauri/src/export.rs`, `ExportModal.tsx`, `TopBar` Export button, `File → Export Video…`).
   - Intel QSV (`h264_qsv`) hardware encoding with automatic CPU (`libx264`) fallback, resolution (`720p`/`1080p`/`4K`), FPS, quality (`Draft`/`Standard`/`High`), live progress events, cancellation, source-file overwrite protection, and close-guard integration.
 
+### Fixed
+- **Preview Flickering During Frame Stepping & Scrubbing**: Retained the last valid rendered `<canvas>` frame in `PreviewViewport.tsx` while WebView2 finishes decoding async seeks, eliminating black flashes on Left/Right Arrow presses and scrubbing. Empty timeline gaps still render solid black immediately.
+
 ### Accepted
 - **Phase 1D & 1E Manual Desktop Acceptance PASSED** (2026-12-21): 30s+ video playback, A/V sync, playhead sync, Play/Pause/Scrubbing, Multi-Timeline switching, autosave + close-to-homepage, and project reopening with edits preserved.
 
