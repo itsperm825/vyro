@@ -1,5 +1,12 @@
 export type AppView = "home" | "editor";
-export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:5";
+export type AspectRatio =
+  | "original"
+  | "16:9"
+  | "9:16"
+  | "1:1"
+  | "4:5"
+  | "4:3"
+  | "21:9";
 export type PreviewResolution = "full" | "half" | "quarter";
 export type FpsTimebase = 23.976 | 24 | 29.97 | 30 | 59.94 | 60;
 export type EditingProfile = "performance" | "professional" | "high_res";

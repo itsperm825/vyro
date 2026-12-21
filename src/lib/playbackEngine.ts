@@ -147,11 +147,17 @@ export function getPreviewBufferDimensions(
   resolution: PreviewResolution
 ): { width: number; height: number; scale: number } {
   const scale = resolution === "full" ? 1 : resolution === "half" ? 0.5 : 0.25;
-  // Cap base preview height at 1080p for Low Memory Mode safety on Intel UHD integrated graphics
-  const baseHeight = editingProfile === "performance" ? 720 : 1080;
+  // Full quality renders at true 1080p (no unintended 720p downscaling);
+  // 1/2 and 1/4 scale down proportionally for Low Memory Mode responsiveness.
+  const baseHeight =
+    resolution === "full"
+      ? 1080
+      : editingProfile === "performance"
+        ? 1080
+        : 1080;
 
-  let baseWidth = 1280;
-  let actualBaseHeight = baseHeight;
+  let baseWidth = 1920;
+  const actualBaseHeight = baseHeight;
   switch (aspectRatio) {
     case "9:16":
       baseWidth = Math.round((baseHeight * 9) / 16);
@@ -161,6 +167,12 @@ export function getPreviewBufferDimensions(
       break;
     case "4:5":
       baseWidth = Math.round((baseHeight * 4) / 5);
+      break;
+    case "4:3":
+      baseWidth = Math.round((baseHeight * 4) / 3);
+      break;
+    case "21:9":
+      baseWidth = Math.round((baseHeight * 21) / 9);
       break;
     default:
       baseWidth = Math.round((baseHeight * 16) / 9);

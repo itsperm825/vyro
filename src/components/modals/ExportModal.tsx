@@ -30,6 +30,8 @@ function resolutionFor(
   if (aspectRatio === "9:16") w = Math.round((baseH * 9) / 16);
   else if (aspectRatio === "1:1") w = baseH;
   else if (aspectRatio === "4:5") w = Math.round((baseH * 4) / 5);
+  else if (aspectRatio === "4:3") w = Math.round((baseH * 4) / 3);
+  else if (aspectRatio === "21:9") w = Math.round((baseH * 21) / 9);
   return { width: Math.round(w / 2) * 2, height: Math.round(baseH / 2) * 2 };
 }
 

@@ -164,12 +164,12 @@ describe("playbackEngine (timeline-based multi-track playback)", () => {
     const half = getPreviewBufferDimensions("16:9", "performance", "half");
     const quarter = getPreviewBufferDimensions("16:9", "performance", "quarter");
 
-    expect(full.width).toBe(1280);
-    expect(full.height).toBe(720);
-    expect(half.width).toBe(640);
-    expect(half.height).toBe(360);
-    expect(quarter.width).toBe(320);
-    expect(quarter.height).toBe(180);
+    expect(full.width).toBe(1920);
+    expect(full.height).toBe(1080);
+    expect(half.width).toBe(960);
+    expect(half.height).toBe(540);
+    expect(quarter.width).toBe(480);
+    expect(quarter.height).toBe(270);
   });
 
   it("advances playhead in integer canonical ticks and stops at actual content end", () => {
