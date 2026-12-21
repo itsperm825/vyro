@@ -1,6 +1,8 @@
 import { TICKS_PER_SECOND } from "./timebase";
+import { computeDimensionsForAspect } from "./aspectRatio";
 import type {
   AspectRatio,
+  CustomAspectRatio,
   EditingProfile,
   MediaAsset,
   PreviewResolution,
@@ -143,46 +145,25 @@ export function getActiveAudioSources(
  */
 export function getPreviewBufferDimensions(
   aspectRatio: AspectRatio,
-  editingProfile: EditingProfile,
-  resolution: PreviewResolution
+  _editingProfile: EditingProfile,
+  resolution: PreviewResolution,
+  customAspectRatio?: CustomAspectRatio
 ): { width: number; height: number; scale: number } {
-  const scale = resolution === "full" ? 1 : resolution === "half" ? 0.5 : 0.25;
-  // Full quality renders at true 1080p (no unintended 720p downscaling);
-  // 1/2 and 1/4 scale down proportionally for Low Memory Mode responsiveness.
-  const baseHeight =
+  const scale =
     resolution === "full"
-      ? 1080
-      : editingProfile === "performance"
-        ? 1080
-        : 1080;
-
-  let baseWidth = 1920;
-  const actualBaseHeight = baseHeight;
-  switch (aspectRatio) {
-    case "9:16":
-      baseWidth = Math.round((baseHeight * 9) / 16);
-      break;
-    case "1:1":
-      baseWidth = baseHeight;
-      break;
-    case "4:5":
-      baseWidth = Math.round((baseHeight * 4) / 5);
-      break;
-    case "4:3":
-      baseWidth = Math.round((baseHeight * 4) / 3);
-      break;
-    case "21:9":
-      baseWidth = Math.round((baseHeight * 21) / 9);
-      break;
-    default:
-      baseWidth = Math.round((baseHeight * 16) / 9);
-      break;
-  }
-
-  // Ensure even pixel dimensions for clean video blit
-  const width = Math.max(2, Math.round((baseWidth * scale) / 2) * 2);
-  const height = Math.max(2, Math.round((actualBaseHeight * scale) / 2) * 2);
-  return { width, height, scale };
+      ? 1
+      : resolution === "high"
+        ? 0.75
+        : resolution === "half"
+          ? 0.5
+          : 0.25;
+  // Base 1080p so Full is true 100%, High 75%, Medium 50%, Low 25%
+  const dims = computeDimensionsForAspect(
+    aspectRatio,
+    1080 * scale,
+    customAspectRatio
+  );
+  return { width: dims.width, height: dims.height, scale };
 }
 
 /**

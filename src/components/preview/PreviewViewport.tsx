@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Maximize2,
   Minimize2,
@@ -7,6 +8,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BRAND } from "../../config/brand";
+import { resolveAspectRatioValue } from "../../lib/aspectRatio";
 import {
   getActiveAudioSources,
   getActiveVisualLayers,
@@ -21,22 +23,11 @@ import {
 } from "../../lib/tauri";
 import { formatTimecode, TICKS_PER_SECOND } from "../../lib/timebase";
 import { useEditorStore } from "../../store/useEditorStore";
-import type {
-  AspectRatio,
-  PreviewResolution,
-} from "../../types/editor";
-
-const ASPECT_CLASSES: Record<AspectRatio, string> = {
-  original: "aspect-video max-w-full max-h-full",
-  "16:9": "aspect-video max-w-full max-h-full",
-  "9:16": "aspect-[9/16] max-h-full",
-  "1:1": "aspect-square max-h-full",
-  "4:5": "aspect-[4/5] max-h-full",
-  "4:3": "aspect-[4/3] max-h-full max-w-full",
-  "21:9": "aspect-[21/9] max-w-full max-h-full",
-};
-
-const ZOOM_PRESETS = [25, 50, 75, 100, 150, 200, 400] as const;
+import {
+  AspectRatioPopover,
+  QualityPopover,
+  ZoomPopover,
+} from "./MonitorPopovers";
 
 function drawContainFit(
   ctx: CanvasRenderingContext2D,
@@ -65,13 +56,13 @@ function logPlayback(stage: string, message: string) {
 
 export function PreviewViewport() {
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
-  const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
+  const customAspectRatio = useEditorStore((s) => s.customAspectRatio);
   const fps = useEditorStore((s) => s.fps);
   const editingProfile = useEditorStore((s) => s.editingProfile);
   const lowMemoryMode = useEditorStore((s) => s.lowMemoryMode);
   const previewResolution = useEditorStore((s) => s.previewResolution);
-  const setPreviewResolution = useEditorStore((s) => s.setPreviewResolution);
   const playheadTicks = useEditorStore((s) => s.playheadTicks);
+  const setPlayheadTicks = useEditorStore((s) => s.setPlayheadTicks);
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const togglePlayback = useEditorStore((s) => s.togglePlayback);
@@ -93,25 +84,63 @@ export function PreviewViewport() {
   const [viewerZoomPct, setViewerZoomPct] = useState<number | "fit">("fit");
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsControlsVisible, setFsControlsVisible] = useState(true);
+  const fsHideTimerRef = useRef<number | null>(null);
 
   const numericZoom = viewerZoomPct === "fit" ? 1 : viewerZoomPct / 100;
+  const numericAspect = resolveAspectRatioValue(aspectRatio, customAspectRatio);
+
+  const bumpFsControls = () => {
+    setFsControlsVisible(true);
+    if (fsHideTimerRef.current) window.clearTimeout(fsHideTimerRef.current);
+    fsHideTimerRef.current = window.setTimeout(() => {
+      setFsControlsVisible(false);
+    }, 2500);
+  };
+
+  const enterFullscreen = async () => {
+    setIsFullscreen(true);
+    bumpFsControls();
+    if (isTauriRuntime()) {
+      await getCurrentWindow().setFullscreen(true).catch(() => {});
+    } else {
+      await monitorRef.current?.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  const exitFullscreen = async () => {
+    setIsFullscreen(false);
+    setFsControlsVisible(true);
+    if (fsHideTimerRef.current) window.clearTimeout(fsHideTimerRef.current);
+    if (isTauriRuntime()) {
+      await getCurrentWindow().setFullscreen(false).catch(() => {});
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    }
+  };
 
   useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      bumpFsControls();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        void exitFullscreen();
+      }
     };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
+    const onMove = () => bumpFsControls();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousemove", onMove);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousemove", onMove);
+      if (fsHideTimerRef.current) window.clearTimeout(fsHideTimerRef.current);
+    };
+  }, [isFullscreen]);
 
   const toggleFullscreen = () => {
-    const el = monitorRef.current;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    } else {
-      void el.requestFullscreen?.().catch(() => {});
-    }
+    if (isFullscreen) void exitFullscreen();
+    else void enterFullscreen();
   };
 
   // Cursor-centered Ctrl+Wheel viewer zoom (CSS transform only — never resets decoders)
@@ -204,7 +233,8 @@ export function PreviewViewport() {
   const bufferDims = getPreviewBufferDimensions(
     aspectRatio,
     editingProfile,
-    previewResolution
+    previewResolution,
+    customAspectRatio
   );
   const hasContent = clips.length > 0;
 
@@ -697,23 +727,29 @@ export function PreviewViewport() {
   return (
     <section
       ref={monitorRef}
-      className="flex-1 min-w-0 min-h-0 bg-[#0b0d10] flex flex-col"
+      className={
+        isFullscreen
+          ? `fixed inset-0 z-[100] bg-black flex flex-col ${!fsControlsVisible ? "cursor-none" : ""}`
+          : "flex-1 min-w-0 min-h-0 bg-[#0b0d10] flex flex-col"
+      }
     >
-      {/* Compact Monitor Header: Active Timeline Name */}
-      <div className="h-8 shrink-0 px-3 border-b border-zinc-800/80 bg-[#0f1217] flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-[11px] text-zinc-300 truncate">
-          {activeTimelineName}
-        </span>
-        <span className="font-mono text-[10px] text-zinc-500 shrink-0">
-          {bufferDims.width}×{bufferDims.height}
-          {isPlaying && playbackTelemetry
-            ? ` • ${playbackTelemetry.actualFps} fps`
-            : ""}
-          {playbackTelemetry && playbackTelemetry.droppedFrames > 0
-            ? ` • drop ${playbackTelemetry.droppedFrames}`
-            : ""}
-        </span>
-      </div>
+      {/* Compact Monitor Header: Active Timeline Name (hidden in true fullscreen) */}
+      {!isFullscreen && (
+        <div className="h-8 shrink-0 px-3 border-b border-zinc-800/80 bg-[#0f1217] flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-[11px] text-zinc-300 truncate">
+            {activeTimelineName}
+          </span>
+          <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+            {bufferDims.width}×{bufferDims.height}
+            {isPlaying && playbackTelemetry
+              ? ` • ${playbackTelemetry.actualFps} fps`
+              : ""}
+            {playbackTelemetry && playbackTelemetry.droppedFrames > 0
+              ? ` • drop ${playbackTelemetry.droppedFrames}`
+              : ""}
+          </span>
+        </div>
+      )}
 
       {/* Responsive monitor canvas stage (supports viewer-only Zoom & Pan) */}
       <div
@@ -723,16 +759,21 @@ export function PreviewViewport() {
           setViewerZoomPct("fit");
           setPan({ x: 0, y: 0 });
         }}
-        className={`flex-1 min-h-0 p-3 flex items-center justify-center overflow-hidden relative ${
-          viewerZoomPct !== "fit" ? "cursor-grab" : ""
+        className={`flex-1 min-h-0 ${isFullscreen ? "p-0" : "p-3"} flex items-center justify-center overflow-hidden relative ${
+          !isFullscreen && viewerZoomPct !== "fit" ? "cursor-grab" : ""
         }`}
       >
         <div
           style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${numericZoom})`,
+            aspectRatio: `${numericAspect}`,
+            transform: isFullscreen
+              ? "none"
+              : `translate(${pan.x}px, ${pan.y}px) scale(${numericZoom})`,
             transformOrigin: "center center",
           }}
-          className={`${ASPECT_CLASSES[aspectRatio]} relative bg-[#000000] border border-zinc-800 rounded-sm shadow-2xl flex items-center justify-center overflow-hidden`}
+          className={`relative bg-[#000000] max-w-full max-h-full w-auto h-full flex items-center justify-center overflow-hidden ${
+            isFullscreen ? "" : "border border-zinc-800 rounded-sm shadow-2xl"
+          }`}
         >
           <canvas
             ref={canvasRef}
@@ -767,7 +808,7 @@ export function PreviewViewport() {
             </div>
           )}
 
-          {showSafeAreas && (
+          {showSafeAreas && !isFullscreen && (
             <>
               <div
                 aria-label="Action safe overlay"
@@ -780,113 +821,104 @@ export function PreviewViewport() {
             </>
           )}
         </div>
+
+        {/* Minimal Floating Playback Controller in True Fullscreen */}
+        {isFullscreen && fsControlsVisible && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[min(92vw,680px)] px-4 py-2.5 rounded-xl bg-black/80 border border-zinc-700/70 backdrop-blur-md flex items-center gap-3 shadow-2xl">
+            <button
+              type="button"
+              onClick={togglePlayback}
+              disabled={!hasContent}
+              aria-label={isPlaying ? "Pause" : "Play"}
+              className="p-2 rounded-full bg-sky-500 hover:bg-sky-400 text-zinc-950 cursor-pointer shrink-0"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+            <span className="font-mono text-xs text-sky-300 shrink-0">
+              {formatTimecode(playheadTicks, fps)}
+            </span>
+            <input
+              type="range"
+              aria-label="Fullscreen seek"
+              min={0}
+              max={Math.max(1, contentEndTicks)}
+              value={Math.min(playheadTicks, Math.max(1, contentEndTicks))}
+              onChange={(e) => setPlayheadTicks(Number(e.target.value))}
+              className="flex-1 accent-sky-500 cursor-pointer"
+            />
+            <span className="font-mono text-xs text-zinc-400 shrink-0">
+              {formatTimecode(contentEndTicks, fps)}
+            </span>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label="Exit Fullscreen"
+              title="Exit Fullscreen (Esc)"
+              className="p-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-100 cursor-pointer shrink-0"
+            >
+              <Minimize2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Simplified Bottom Transport & Viewer Control Bar */}
-      <div className="h-10 shrink-0 px-3 border-t border-zinc-800/80 bg-[#0f1217] flex items-center justify-between gap-2 overflow-x-auto">
-        {/* Left: Current timecode / Total timeline duration */}
-        <div className="font-mono text-[11px] shrink-0 whitespace-nowrap">
-          <span className="text-sky-300">
-            {formatTimecode(playheadTicks, fps)}
-          </span>
-          <span className="text-zinc-600 mx-1">/</span>
-          <span className="text-zinc-500">
-            {formatTimecode(contentEndTicks, fps)}
-          </span>
-        </div>
+      {/* Simplified Bottom Transport & Viewer Popover Bar (hidden in true fullscreen) */}
+      {!isFullscreen && (
+        <div className="h-10 shrink-0 px-3 border-t border-zinc-800/80 bg-[#0f1217] flex items-center justify-between gap-2">
+          <div className="font-mono text-[11px] shrink-0 whitespace-nowrap">
+            <span className="text-sky-300">
+              {formatTimecode(playheadTicks, fps)}
+            </span>
+            <span className="text-zinc-600 mx-1">/</span>
+            <span className="text-zinc-500">
+              {formatTimecode(contentEndTicks, fps)}
+            </span>
+          </div>
 
-        {/* Center: Play / Pause (keyboard shortcuts preserve Stop, Step, Home, End) */}
-        <div className="flex items-center justify-center shrink-0">
-          <button
-            type="button"
-            onClick={togglePlayback}
-            disabled={!hasContent}
-            aria-label={isPlaying ? "Pause (Space)" : "Play (Space)"}
-            title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-            className="p-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-zinc-950 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          >
-            {isPlaying ? (
-              <Pause className="w-3.5 h-3.5 fill-current" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-            )}
-          </button>
-        </div>
+          <div className="flex items-center justify-center shrink-0">
+            <button
+              type="button"
+              onClick={togglePlayback}
+              disabled={!hasContent}
+              aria-label={isPlaying ? "Pause (Space)" : "Play (Space)"}
+              title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+              className="p-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-zinc-950 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              {isPlaying ? (
+                <Pause className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+              )}
+            </button>
+          </div>
 
-        {/* Right: Quality, Viewer Zoom, Aspect Ratio, Fullscreen */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <select
-            aria-label="Playback Quality"
-            value={previewResolution}
-            onChange={(e) =>
-              setPreviewResolution(e.target.value as PreviewResolution)
-            }
-            className="bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] font-mono text-zinc-200 outline-none cursor-pointer"
-            title="Preview playback quality (independent of export resolution)"
-          >
-            <option value="full">Full</option>
-            <option value="half">1/2</option>
-            <option value="quarter">1/4</option>
-          </select>
-
-          <select
-            aria-label="Monitor Zoom"
-            value={viewerZoomPct}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === "fit") {
+          <div className="flex items-center gap-1.5 shrink-0">
+            <QualityPopover />
+            <ZoomPopover
+              zoomPct={viewerZoomPct}
+              onZoomChange={(pct) => setViewerZoomPct(pct)}
+              onFit={() => {
                 setViewerZoomPct("fit");
                 setPan({ x: 0, y: 0 });
-              } else {
-                setViewerZoomPct(Number(v));
-              }
-            }}
-            className="bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] font-mono text-zinc-200 outline-none cursor-pointer"
-            title="Monitor viewer zoom (does not affect export or clip scale)"
-          >
-            <option value="fit">Fit</option>
-            {ZOOM_PRESETS.map((z) => (
-              <option key={z} value={z}>
-                {z}%
-              </option>
-            ))}
-            {viewerZoomPct !== "fit" &&
-              !ZOOM_PRESETS.includes(viewerZoomPct as (typeof ZOOM_PRESETS)[number]) && (
-                <option value={viewerZoomPct}>{viewerZoomPct}%</option>
-              )}
-          </select>
-
-          <select
-            aria-label="Aspect Ratio"
-            value={aspectRatio}
-            onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
-            className="bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none cursor-pointer"
-            title="Project / timeline aspect ratio"
-          >
-            <option value="original">Original</option>
-            <option value="16:9">16:9</option>
-            <option value="9:16">9:16</option>
-            <option value="1:1">1:1</option>
-            <option value="4:5">4:5</option>
-            <option value="4:3">4:3</option>
-            <option value="21:9">21:9</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen Preview"}
-            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Preview"}
-            className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-zinc-100 cursor-pointer"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="w-3.5 h-3.5" />
-            ) : (
+              }}
+            />
+            <AspectRatioPopover />
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label="Fullscreen Preview"
+              title="True Fullscreen Video Playback"
+              className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-zinc-100 cursor-pointer"
+            >
               <Maximize2 className="w-3.5 h-3.5" />
-            )}
-          </button>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

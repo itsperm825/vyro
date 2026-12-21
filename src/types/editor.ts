@@ -1,13 +1,31 @@
 export type AppView = "home" | "editor";
 export type AspectRatio =
   | "original"
+  | "custom"
   | "16:9"
-  | "9:16"
-  | "1:1"
-  | "4:5"
   | "4:3"
-  | "21:9";
-export type PreviewResolution = "full" | "half" | "quarter";
+  | "2.35:1"
+  | "2:1"
+  | "1.85:1"
+  | "9:16"
+  | "3:4"
+  | "4:5"
+  | "1:1";
+export type PreviewResolution = "full" | "high" | "half" | "quarter";
+
+export interface CustomAspectRatio {
+  width: number;
+  height: number;
+}
+
+export interface ProjectCoverSettings {
+  mode: "frame" | "image";
+  frameTicks: number;
+  imagePath: string | null;
+  cropX: number; // -1..1 normalized offset
+  cropY: number; // -1..1 normalized offset
+  zoom: number;  // 1..3
+}
 export type FpsTimebase = 23.976 | 24 | 29.97 | 30 | 59.94 | 60;
 export type EditingProfile = "performance" | "professional" | "high_res";
 export type SidebarSection = "media" | "audio" | "tracks" | "diagnostics";

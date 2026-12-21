@@ -290,19 +290,36 @@ export interface ExportProgressEvent {
   fps: number;
   speed: string;
   encoder: string;
+  outputType: "video" | "audio" | "gif";
   stage: string;
+  elapsedMs: number;
 }
 
-export interface ExportResult {
+export interface ExportOutputArtifact {
+  outputType: string;
   outputPath: string;
   encoderUsed: string;
   usedCpuFallback: boolean;
-  durationSeconds: number;
-  width: number;
-  height: number;
-  fps: number;
   fileSizeBytes: number;
+}
+
+export interface ExportResult {
+  outputs: ExportOutputArtifact[];
+  durationSeconds: number;
   elapsedMs: number;
+}
+
+export async function chooseExportDirectoryDialog(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    throw new Error("Folder dialog requires the VYRO desktop runtime.");
+  }
+  const selected = await open({
+    title: "Select Export Destination Folder — VYRO",
+    directory: true,
+    multiple: false,
+  });
+  if (!selected) return null;
+  return Array.isArray(selected) ? selected[0] ?? null : selected;
 }
 
 export async function chooseExportPathDialog(
@@ -317,18 +334,36 @@ export async function chooseExportPathDialog(
   const selected = await save({
     title: "Export Video — VYRO",
     defaultPath: `D:\\VyroDev\\media\\exports\\${clean}`,
-    filters: [{ name: "MP4 Video (H.264 / AAC)", extensions: ["mp4"] }],
+    filters: [{ name: "MP4 Video (H.264 / AAC)", extensions: ["mp4", "mov"] }],
   });
   return selected ?? null;
 }
 
 export async function startTimelineExport(request: {
-  outputPath: string;
-  width: number;
-  height: number;
-  fps: number;
-  encoderMode: "auto" | "qsv" | "cpu";
-  quality: "draft" | "standard" | "high";
+  timelineName?: string;
+  video?: {
+    outputPath: string;
+    width: number;
+    height: number;
+    fps: number;
+    codec: "h264" | "h265";
+    format: "mp4" | "mov";
+    bitrateMbps: number;
+    encoderMode: "auto" | "qsv" | "cpu";
+    quality: "lower" | "recommended" | "higher" | "custom";
+  } | null;
+  audio?: {
+    outputPath: string;
+    format: "mp3" | "wav" | "aac" | "flac";
+    bitrateKbps: number;
+    sampleRate: number;
+  } | null;
+  gif?: {
+    outputPath: string;
+    width: number;
+    height: number;
+    fps: number;
+  } | null;
   tracks: { id: string; kind: string; muted: boolean; solo: boolean; visible: boolean }[];
   clips: {
     id: string;
@@ -348,6 +383,17 @@ export async function startTimelineExport(request: {
     throw new Error("Export requires the VYRO desktop runtime.");
   }
   return invoke<ExportResult>("export_timeline_video", { request });
+}
+
+export async function exportCoverFrame(params: {
+  sourcePath: string;
+  seekSeconds: number;
+  outputPath: string;
+}): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Cover export requires the VYRO desktop runtime.");
+  }
+  return invoke<string>("export_cover_frame", params);
 }
 
 export async function cancelTimelineExport(): Promise<void> {

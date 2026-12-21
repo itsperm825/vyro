@@ -54,6 +54,7 @@ export function HomePage() {
   const diagnostics = useEditorStore((s) => s.diagnostics);
   const homeNotice = useEditorStore((s) => s.homeNotice);
   const dismissHomeNotice = useEditorStore((s) => s.dismissHomeNotice);
+  const activeExportBanner = useEditorStore((s) => s.activeExportBanner);
 
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
@@ -185,6 +186,31 @@ export function HomePage() {
 
       {/* Main Content */}
       <main className="flex-1 min-h-0 overflow-y-auto px-6 py-7 max-w-6xl w-full mx-auto space-y-7">
+        {/* Running Background Export Status */}
+        {activeExportBanner && (
+          <div
+            role="status"
+            className="px-3.5 py-2.5 rounded-lg border border-sky-700/60 bg-sky-950/50 text-xs flex items-center justify-between gap-3"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-sky-200 font-medium">
+                Exporting "{activeExportBanner.timelineName}" (
+                {activeExportBanner.outputType.toUpperCase()} •{" "}
+                {activeExportBanner.encoder})
+              </div>
+              <div className="h-1.5 w-64 max-w-full rounded bg-zinc-900 overflow-hidden">
+                <div
+                  className="h-full bg-sky-400 transition-all"
+                  style={{ width: `${Math.min(100, activeExportBanner.percent)}%` }}
+                />
+              </div>
+            </div>
+            <span className="font-mono text-sky-300 shrink-0">
+              {activeExportBanner.percent.toFixed(1)}%
+            </span>
+          </div>
+        )}
+
         {/* Notices */}
         {(homeNotice || locationError) && (
           <div

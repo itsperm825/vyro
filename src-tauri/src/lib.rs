@@ -164,6 +164,19 @@ fn cancel_timeline_export() {
 }
 
 #[tauri::command]
+async fn export_cover_frame(
+    source_path: String,
+    seek_seconds: f64,
+    output_path: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        export::export_cover_image(&source_path, seek_seconds, &output_path)
+    })
+    .await
+    .map_err(|e| format!("Cover export task panicked: {e}"))?
+}
+
+#[tauri::command]
 fn log_frontend_event(stage: String, message: String) {
     startup_log::log_line(&format!("FE:{stage}"), &message);
 }
@@ -239,6 +252,7 @@ pub fn run() {
             extract_audio_from_video,
             export_timeline_video,
             cancel_timeline_export,
+            export_cover_frame,
             log_frontend_event,
             get_dev_validation_stage,
             write_dev_validation_report

@@ -50,6 +50,7 @@ import type {
   AssetRegistryData,
   BrandAssetEntry,
   CacheStats,
+  CustomAspectRatio,
   EditingProfile,
   FpsTimebase,
   ImportError,
@@ -61,6 +62,7 @@ import type {
   PlacementPolicy,
   PlaybackTelemetry,
   PreviewResolution,
+  ProjectCoverSettings,
   ProjectFileData,
   ProjectSummary,
   SaveStatus,
@@ -327,9 +329,17 @@ export interface EditorState {
   // Project configuration
   projectName: string;
   aspectRatio: AspectRatio;
+  customAspectRatio: CustomAspectRatio;
+  coverSettings: ProjectCoverSettings;
   fps: FpsTimebase;
   editingProfile: EditingProfile;
   lowMemoryMode: boolean;
+  activeExportBanner: {
+    timelineName: string;
+    percent: number;
+    outputType: string;
+    encoder: string;
+  } | null;
 
   // Workspace layout state
   activeSidebar: SidebarSection;
@@ -419,6 +429,16 @@ export interface EditorState {
   // Project & layout actions
   setProjectName: (name: string) => void;
   setAspectRatio: (ratio: AspectRatio) => void;
+  setCustomAspectRatio: (ratio: CustomAspectRatio) => void;
+  setCoverSettings: (settings: ProjectCoverSettings) => void;
+  setActiveExportBanner: (
+    banner: {
+      timelineName: string;
+      percent: number;
+      outputType: string;
+      encoder: string;
+    } | null
+  ) => void;
   setFps: (fps: FpsTimebase) => void;
   setEditingProfile: (profile: EditingProfile) => void;
   setLowMemoryMode: (enabled: boolean) => void;
@@ -589,9 +609,19 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
 
   projectName: "Untitled Project",
   aspectRatio: "16:9",
+  customAspectRatio: { width: 16, height: 9 },
+  coverSettings: {
+    mode: "frame",
+    frameTicks: 0,
+    imagePath: null,
+    cropX: 0,
+    cropY: 0,
+    zoom: 1,
+  },
   fps: 30,
   editingProfile: "performance",
   lowMemoryMode: true,
+  activeExportBanner: null,
 
   activeSidebar: "media",
   inspectorTab: "project",
@@ -1296,6 +1326,11 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   setProjectName: (name) => set({ projectName: name, hasUnsavedChanges: true }),
   setAspectRatio: (aspectRatio) =>
     set({ aspectRatio, hasUnsavedChanges: true }),
+  setCustomAspectRatio: (customAspectRatio) =>
+    set({ customAspectRatio, aspectRatio: "custom", hasUnsavedChanges: true }),
+  setCoverSettings: (coverSettings) =>
+    set({ coverSettings, hasUnsavedChanges: true }),
+  setActiveExportBanner: (activeExportBanner) => set({ activeExportBanner }),
   setFps: (fps) =>
     set((state) => ({
       fps,

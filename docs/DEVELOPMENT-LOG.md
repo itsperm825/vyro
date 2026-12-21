@@ -2,6 +2,16 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-21 — Phase 1F Export Enhancement & Program Monitor Final Correction
+- **Export Workspace (`ExportModal.tsx` + `src-tauri/src/export.rs`)**:
+  - Two-column layout: live timeline preview + `Edit Cover` (frame selection + real FFmpeg JPG/PNG export) + duration & approximate per-output file size estimates on left; `Name`, `Export to` directory picker, Video (`480p`–`4K`, `Recommended/Lower/Higher/Custom` bitrate, `H.264/H.265`, `MP4/MOV`, `23.976–60 fps`, Optical flow honestly unavailable, Advanced QSV/CPU selector), independent Audio-only (`MP3/WAV/AAC/FLAC`, bitrate, sample rate), and independent GIF (`240p–640p`, `10–30 fps`, FFmpeg `palettegen`/`paletteuse`, no audio) on right.
+  - Background export status banner on `HomePage.tsx` when navigating Home during export.
+- **Program Monitor (`PreviewViewport.tsx` + `MonitorPopovers.tsx`)**:
+  - Compact popovers for **Playback Quality** (`Full 100%`, `High 75%`, `Medium 50%`, `Low 25%`), **Zoom** (`10%–400%` slider + Fit/Reset + Ctrl+Wheel + pan), and **Aspect Ratio** (11 presets incl. `Original` & validated `Custom` W:H).
+  - **True Fullscreen Video Playback** via Tauri `setFullscreen(true)` hiding all panels with auto-hiding floating playback controller (`Play/Pause`, `HH:MM:SS:FF`, seek slider, Exit).
+  - Preserved `HH:MM:SS:FF` 2-digit frame timecode & seek flicker prevention fix.
+- Created `docs/DEVELOPMENT-POLICY.md` recording the permanent Mandatory Functional Implementation Policy.
+
 ## 2026-12-21 — Preview Flickering Fix (Frame Stepping & Scrubbing)
 - **Root Cause**: `renderFrameAt()` in `PreviewViewport.tsx` unconditionally cleared the `<canvas>` to solid black (`fillRect`) on every playhead step before WebView2's `<video>` element finished decoding the async seek (`seeking === true` / `readyState < 2`), causing a brief black flash during Left/Right Arrow stepping and scrubbing.
 - **Fix**: Retain the last valid rendered frame on the canvas while any active layer is still seeking/decoding; only clear & swap once all active visual layers are ready (`!seeking && readyState >= 2`), or when `visualLayers.length === 0` (genuinely empty timeline gap). Guarded all async `onseeked`/`onloadeddata` callbacks with `seekGenRef` to discard outdated seeks during rapid key repeat.

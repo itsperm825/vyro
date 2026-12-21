@@ -4,6 +4,14 @@ All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
 ### Added
+- **Phase 1F Export Workspace Enhancement**:
+  - Two-column `ExportModal` with timeline preview, `Edit Cover` (JPG/PNG export via FFmpeg), approximate file-size estimates, `Export to` directory picker, Video (`480p–4K`, `H.264/H.265`, `MP4/MOV`, `23.976–60 fps`, bitrate presets + custom Mbps, Advanced QSV/CPU selector), independent Audio (`MP3/WAV/AAC/FLAC`), independent GIF (`240p–640p`, `10–30 fps`, `palettegen`/`paletteuse`, no audio), and background export status banner on Homepage.
+- **Program Monitor Final Correction**:
+  - Popovers for **Playback Quality** (`Full`/`High`/`Medium`/`Low`), **Zoom** (`10%–400%` slider + Fit/Reset), and **Aspect Ratio** (11 presets incl. `Original` & validated `Custom`).
+  - **True Fullscreen Video Playback** via native Tauri fullscreen with auto-hiding floating playback controller (`Space`, `←/→`, `Esc`).
+  - Recorded permanent Mandatory Functional Implementation Policy in `docs/DEVELOPMENT-POLICY.md`.
+
+### Added
 - **Phase 1F — FFmpeg MP4 Export Engine**:
   - Active-timeline multi-track MP4 H.264/AAC export (`src-tauri/src/export.rs`, `ExportModal.tsx`, `TopBar` Export button, `File → Export Video…`).
   - Intel QSV (`h264_qsv`) hardware encoding with automatic CPU (`libx264`) fallback, resolution (`720p`/`1080p`/`4K`), FPS, quality (`Draft`/`Standard`/`High`), live progress events, cancellation, source-file overwrite protection, and close-guard integration.
