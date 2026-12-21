@@ -5,6 +5,7 @@ import {
   convertRationalToTicks,
   formatDurationShort,
   formatTimecode,
+  formatTimecodeMs,
   framesToTicks,
   pixelsToTicks,
   snapTicksToFrame,
@@ -109,5 +110,22 @@ describe("canonical rational tick timebase (integer + NTSC + arbitrary PTS)", ()
     expect(formatDurationShort(0)).toBe("00:00");
     expect(formatDurationShort(65.4)).toBe("01:05");
     expect(formatDurationShort(3661)).toBe("1:01:01");
+  });
+
+  it("formats millisecond timecode HH:MM:SS.mmm accurately with rollover and NTSC frame rates", () => {
+    expect(formatTimecodeMs(0)).toBe("00:00:00.000");
+    expect(formatTimecodeMs(-5000)).toBe("00:00:00.000");
+    // 1 millisecond = 35,280 exact ticks
+    expect(formatTimecodeMs(7 * 35_280)).toBe("00:00:00.007");
+    expect(formatTimecodeMs(42 * 35_280)).toBe("00:00:00.042");
+    // Second, minute, and hour rollovers
+    expect(formatTimecodeMs(59 * TICKS_PER_SECOND + 999 * 35_280)).toBe("00:00:59.999");
+    expect(formatTimecodeMs(60 * TICKS_PER_SECOND)).toBe("00:01:00.000");
+    expect(formatTimecodeMs(3661 * TICKS_PER_SECOND + 250 * 35_280)).toBe("01:01:01.250");
+    // Fractional NTSC frame steps
+    expect(formatTimecodeMs(ticksPerFrame(23.976))).toBe("00:00:00.042");
+    expect(formatTimecodeMs(ticksPerFrame(29.97))).toBe("00:00:00.033");
+    expect(formatTimecodeMs(1000 * ticksPerFrame(29.97))).toBe("00:00:33.367");
+    expect(formatTimecodeMs(ticksPerFrame(59.94))).toBe("00:00:00.017");
   });
 });

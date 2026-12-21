@@ -117,6 +117,27 @@ export function formatTimecode(ticks: number, fps: FpsTimebase): string {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}:${pad(frames)}`;
 }
 
+/**
+ * Formats canonical rational ticks (`35,280,000 ticks/s`) as `HH:MM:SS.mmm`
+ * using exact integer BigInt math (half-up rounding to nearest millisecond) to avoid float drift.
+ */
+export function formatTimecodeMs(ticks: number): string {
+  const safeTicks = BigInt(Math.max(0, Math.round(ticks)));
+  const tps = BigInt(TICKS_PER_SECOND);
+  const totalMs = (safeTicks * 1000n + tps / 2n) / tps;
+
+  const ms = Number(totalMs % 1000n);
+  const totalSeconds = totalMs / 1000n;
+  const seconds = Number(totalSeconds % 60n);
+  const totalMinutes = totalSeconds / 60n;
+  const minutes = Number(totalMinutes % 60n);
+  const hours = Number(totalMinutes / 60n);
+
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const pad3 = (n: number) => String(n).padStart(3, "0");
+  return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}.${pad3(ms)}`;
+}
+
 export function formatDurationShort(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
   const total = Math.floor(seconds);
