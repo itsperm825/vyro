@@ -19,7 +19,7 @@ import {
   resolveAssetUrl,
   resolveMediaStreamUrl,
 } from "../../lib/tauri";
-import { formatTimecodeMs, TICKS_PER_SECOND } from "../../lib/timebase";
+import { formatTimecode, TICKS_PER_SECOND } from "../../lib/timebase";
 import { useEditorStore } from "../../store/useEditorStore";
 import type {
   AspectRatio,
@@ -784,14 +784,14 @@ export function PreviewViewport() {
 
       {/* Simplified Bottom Transport & Viewer Control Bar */}
       <div className="h-10 shrink-0 px-3 border-t border-zinc-800/80 bg-[#0f1217] flex items-center justify-between gap-2 overflow-x-auto">
-        {/* Left: Current timecode / Total timeline duration (HH:MM:SS.mmm) */}
+        {/* Left: Current timecode / Total timeline duration */}
         <div className="font-mono text-[11px] shrink-0 whitespace-nowrap">
           <span className="text-sky-300">
-            {formatTimecodeMs(playheadTicks)}
+            {formatTimecode(playheadTicks, fps)}
           </span>
           <span className="text-zinc-600 mx-1">/</span>
           <span className="text-zinc-500">
-            {formatTimecodeMs(contentEndTicks)}
+            {formatTimecode(contentEndTicks, fps)}
           </span>
         </div>
 
