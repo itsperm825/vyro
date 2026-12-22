@@ -4,6 +4,13 @@ All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
 ### Fixed
+- **Export Preview Performance & File Size Formatting Correction**:
+  - Root cause of Export preview stuttering: `ExportModal` called `setPreviewTicks` every rAF frame and slammed `v.currentTime` back into `<video>` when drift exceeded `0.12s`, while high-frequency `export:progress` events re-rendered the entire modal and preview competed with FFmpeg QSV encoding.
+  - Extracted memoized `ExportPreviewPlayer` (native video clock during playback, guarded `seekSignal` explicit seeks, kept `<video>` mounted to avoid decoder reinit, unmuted audio respecting track/clip mute/solo/volume, dynamic composition aspect ratio, and automatic playback of completed exported video) and memoized `ExportProgressPanel` (isolated `export:progress` listener with 250 ms throttled banner updates).
+  - Auto-pauses preview playback when export starts to reduce GPU/decoder contention (users can still manually resume).
+  - Added shared decimal file size utility `src/lib/fileSize.ts` (`1 GB = 1000 MB`, MB with 1 decimal, GB with 2 decimals truncated rather than rounded so `1635.3 MB` → `1.63 GB`, no `~` symbol) applied consistently to `Est. Video`, `Est. Audio`, `Est. GIF`, `Est. Total`, and actual exported file sizes.
+
+### Fixed
 - **Timeline Zoom & Track Visibility Correction** (baseline `b939610`):
   - Extended timeline zoom-out floor from `10 px/s` to `0.05 px/s` (multi-hour timelines) with logarithmic zoom slider, proportional `- / +` stepping, dynamic `computeFitTimelinePps`, **Fit** button, visible-only dynamic ruler intervals (`1s`–`2h` formatted as `s`/`m:ss`/`h:mm:ss`), and fractional `pixels_per_second: f64` project persistence (backward-compatible with legacy integer JSON).
   - Fixed unnecessarily dark video thumbnails by rendering normal and locked clip thumbnails at full `opacity-100` on neutral `bg-zinc-900` instead of `opacity-45`/`opacity-30` over tinted backgrounds; selected clips now use a cyan outline (`#28B8DD`).

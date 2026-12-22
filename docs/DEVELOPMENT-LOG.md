@@ -2,6 +2,17 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-22 — Export Preview Performance & File Size Formatting Correction
+- **Root Causes Identified in `ExportModal.tsx`**:
+  1. Playback fought the native `<video>` decoder by calling `setPreviewTicks` every rAF frame and re-assigning `v.currentTime` whenever drift exceeded `0.12s`.
+  2. `export:progress` events updated root `ExportModal` state, re-rendering the entire modal and preview on every FFmpeg tick.
+  3. Preview stayed playing when export began, competing with Intel QSV encoding on the same GPU.
+  4. Preview used hardcoded `aspect-video` and muted audio; file sizes used `~` prefixes and binary MiB for actual output.
+- **Fixes Applied**:
+  - Extracted memoized `ExportProgressPanel` (isolated progress subscription, throttled global banner updates every 250 ms) and memoized `ExportPreviewPlayer` (native video clock, guarded `seekSignal` explicit seeks, persistent `<video>` element, audio sync respecting mute/solo/volume, dynamic composition aspect ratio, and post-export playback of the actual exported video).
+  - Auto-pauses preview when export starts (manual resume remains available).
+  - Added `src/lib/fileSize.ts` (decimal units `1 GB = 1000 MB`, MB 1 decimal, GB 2 decimals truncated, no `~`) with unit tests (`src/lib/fileSize.test.ts`).
+
 ## 2026-12-22 — Timeline Zoom & Track Visibility Correction
 - **Extended Timeline Zoom Range (`timelineZoom.ts`, `useEditorStore.ts`, `TimelinePanel.tsx`, `projects.rs`)**:
   - Lowered `MIN_TIMELINE_PPS` from `10` to `0.05` px/s (fits ~5.5+ hours in 1000px) with fractional precision (`roundTimelinePps`, 3 decimals) and multiplicative cursor-centered zoom / `- / +` buttons.

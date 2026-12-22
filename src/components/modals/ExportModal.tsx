@@ -12,11 +12,15 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   computeDimensionsForAspect,
   estimateVideoBitrateMbps,
 } from "../../lib/aspectRatio";
+import {
+  formatFileSizeFromBytes,
+  formatFileSizeFromMb,
+} from "../../lib/fileSize";
 import {
   getActiveVisualLayers,
   getContentEndTicks,
@@ -35,6 +39,7 @@ import {
 } from "../../lib/tauri";
 import { formatTimecode, TICKS_PER_SECOND } from "../../lib/timebase";
 import { useEditorStore } from "../../store/useEditorStore";
+import type { FpsTimebase, MediaAsset, TimelineClip, Track } from "../../types/editor";
 
 const VIDEO_RES_OPTIONS = [
   { id: 480, label: "480p" },
@@ -47,6 +52,415 @@ const VIDEO_RES_OPTIONS = [
 const VIDEO_FPS_OPTIONS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const;
 const GIF_RES_OPTIONS = [240, 320, 480, 640] as const;
 const GIF_FPS_OPTIONS = [10, 15, 20, 24, 30] as const;
+
+/**
+ * Isolated progress panel so high-frequency FFmpeg `export:progress` events
+ * never re-render the video preview or form controls inside ExportModal.
+ */
+const ExportProgressPanel = memo(function ExportProgressPanel({
+  activeTimelineName,
+  setActiveExportBanner,
+}: {
+  activeTimelineName: string;
+  setActiveExportBanner: (
+    banner: {
+      timelineName: string;
+      percent: number;
+      outputType: string;
+      encoder: string;
+    } | null
+  ) => void;
+}) {
+  const [progress, setProgress] = useState<ExportProgressEvent | null>(null);
+  const lastBannerUpdateRef = useRef(0);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    void listen<ExportProgressEvent>("export:progress", (ev) => {
+      setProgress(ev.payload);
+      const now = performance.now();
+      if (now - lastBannerUpdateRef.current >= 250 || ev.payload.percent >= 100) {
+        lastBannerUpdateRef.current = now;
+        setActiveExportBanner({
+          timelineName: activeTimelineName,
+          percent: ev.payload.percent,
+          outputType: ev.payload.outputType,
+          encoder: ev.payload.encoder,
+        });
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [activeTimelineName, setActiveExportBanner]);
+
+  if (!progress) {
+    return (
+      <div className="p-2.5 rounded bg-[#0c0f13] border border-sky-800/60 flex items-center gap-2 text-[11px] text-sky-300">
+        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        Preparing export…
+      </div>
+    );
+  }
+
+  const etaSeconds =
+    progress.percent > 1 && progress.percent < 100
+      ? Math.max(
+          0,
+          Math.round(
+            ((progress.elapsedMs / 1000) * (100 - progress.percent)) /
+              progress.percent
+          )
+        )
+      : null;
+
+  return (
+    <div className="p-2.5 rounded bg-[#0c0f13] border border-sky-800/60 space-y-1.5">
+      <div className="flex justify-between text-[11px]">
+        <span className="text-sky-300 font-medium inline-flex items-center gap-1.5">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          Exporting {progress.outputType.toUpperCase()} ({progress.encoder})
+        </span>
+        <span className="font-mono text-zinc-200">
+          {progress.percent.toFixed(1)}%
+        </span>
+      </div>
+      <div className="h-2 rounded bg-zinc-900 overflow-hidden">
+        <div
+          className="h-full bg-sky-500 transition-all"
+          style={{ width: `${Math.min(100, progress.percent)}%` }}
+        />
+      </div>
+      <div className="flex justify-between font-mono text-[10px] text-zinc-500">
+        <span>
+          Elapsed {(progress.elapsedMs / 1000).toFixed(1)}s
+          {etaSeconds !== null ? ` • ETA ${etaSeconds}s` : ""}
+        </span>
+        <span>
+          {progress.fps.toFixed(1)} fps • {progress.speed}
+        </span>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * Isolated preview player using native video clock during playback and
+ * guarded seeking during scrubbing so rapid inputs or export progress events
+ * never stutter or repeatedly re-seek the decoder.
+ */
+const ExportPreviewPlayer = memo(function ExportPreviewPlayer({
+  clips,
+  tracks,
+  mediaAssets,
+  contentEndTicks,
+  fps,
+  aspectWidth,
+  aspectHeight,
+  previewTicks,
+  seekSignal,
+  previewPlaying,
+  exportedPreviewPath,
+  onClearExportedPreview,
+  onPreviewTicksChange,
+  onUserScrub,
+  onPreviewPlayingChange,
+  onToggleEditCover,
+  onActiveAssetChange,
+}: {
+  clips: TimelineClip[];
+  tracks: Track[];
+  mediaAssets: MediaAsset[];
+  contentEndTicks: number;
+  fps: FpsTimebase;
+  aspectWidth: number;
+  aspectHeight: number;
+  previewTicks: number;
+  seekSignal: number;
+  previewPlaying: boolean;
+  exportedPreviewPath: string | null;
+  onClearExportedPreview: () => void;
+  onPreviewTicksChange: (ticks: number) => void;
+  onUserScrub: (ticks: number) => void;
+  onPreviewPlayingChange: (playing: boolean) => void;
+  onToggleEditCover: () => void;
+  onActiveAssetChange: (asset: MediaAsset | null) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const loadedUrlRef = useRef<string | null>(null);
+  const seekGenRef = useRef(0);
+  const hasContent = contentEndTicks > 0;
+
+  const firstVisualLayer = useMemo(() => {
+    const layers = getActiveVisualLayers(clips, tracks, previewTicks);
+    return layers[layers.length - 1] ?? null;
+  }, [clips, tracks, previewTicks]);
+
+  const previewAsset = firstVisualLayer
+    ? mediaAssets.find((a) => a.id === firstVisualLayer.clip.assetId) ?? null
+    : null;
+
+  useEffect(() => {
+    onActiveAssetChange(previewAsset);
+  }, [previewAsset, onActiveAssetChange]);
+
+  const activeSourcePath = exportedPreviewPath ?? previewAsset?.filePath ?? null;
+  const activeIsImage = !exportedPreviewPath && previewAsset?.mediaType === "image";
+  const activeIsVideo = Boolean(exportedPreviewPath || previewAsset?.mediaType === "video");
+
+  const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const [exportedDurationSec, setExportedDurationSec] = useState(0);
+
+  useEffect(() => {
+    if (!activeSourcePath) {
+      setStreamUrl(null);
+      loadedUrlRef.current = null;
+      return;
+    }
+    let alive = true;
+    void resolveMediaStreamUrl(activeSourcePath)
+      .catch(() => resolveAssetUrl(activeSourcePath))
+      .then((url) => {
+        if (!alive) return;
+        setStreamUrl((prev) => (prev === url ? prev : url));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeSourcePath]);
+
+  // Honor track/clip mute & volume for embedded audio sync
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (exportedPreviewPath) {
+      v.muted = false;
+      v.volume = 1;
+      return;
+    }
+    if (!firstVisualLayer) {
+      v.muted = true;
+      return;
+    }
+    const track = tracks.find((t) => t.id === firstVisualLayer.clip.trackId);
+    const anySolo = tracks.some((t) => t.solo);
+    const isMuted =
+      Boolean(firstVisualLayer.clip.muted) ||
+      Boolean(track?.muted) ||
+      (anySolo && !track?.solo);
+    v.muted = isMuted;
+    v.volume = Math.max(0, Math.min(1, firstVisualLayer.clip.volume ?? 1));
+  }, [exportedPreviewPath, firstVisualLayer?.clip.id, firstVisualLayer?.clip.muted, firstVisualLayer?.clip.volume, firstVisualLayer?.clip.trackId, tracks]);
+
+  // Perform guarded explicit seeks (scrubbing, cover frame change, clip switch)
+  const lastSeekSignalRef = useRef(seekSignal);
+  const lastClipIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !activeIsVideo || !streamUrl) return;
+    const isExplicitSeek = seekSignal !== lastSeekSignalRef.current;
+    const clipId = exportedPreviewPath ? "__exported__" : firstVisualLayer?.clip.id ?? null;
+    const isClipSwitch = clipId !== lastClipIdRef.current;
+    const isUrlChanged = loadedUrlRef.current !== streamUrl;
+
+    if (!isExplicitSeek && !isClipSwitch && !isUrlChanged) {
+      return;
+    }
+
+    lastSeekSignalRef.current = seekSignal;
+    lastClipIdRef.current = clipId;
+    loadedUrlRef.current = streamUrl;
+
+    const targetTime = exportedPreviewPath
+      ? previewTicks / TICKS_PER_SECOND
+      : firstVisualLayer?.sourceTimeSeconds ?? 0;
+
+    if (Math.abs(v.currentTime - targetTime) < 0.015 && !isUrlChanged) {
+      return;
+    }
+
+    const gen = ++seekGenRef.current;
+    const applySeek = () => {
+      if (gen !== seekGenRef.current) return;
+      try {
+        v.currentTime = Math.max(0, targetTime);
+      } catch {
+        // Decoder not ready yet; loadedmetadata will retry
+      }
+    };
+
+    if (v.readyState >= 1) {
+      applySeek();
+    } else {
+      v.addEventListener("loadedmetadata", applySeek, { once: true });
+    }
+  }, [streamUrl, activeIsVideo, exportedPreviewPath, firstVisualLayer?.clip.id, firstVisualLayer?.sourceTimeSeconds, seekSignal, previewTicks]);
+
+  // Drive native video play/pause and sync timeline ticks FROM video clock
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!previewPlaying) {
+      v?.pause();
+      return;
+    }
+
+    if (activeIsVideo && v && streamUrl) {
+      void v.play().catch(() => {});
+      let raf = 0;
+      const syncFromVideo = () => {
+        if (!videoRef.current) return;
+        const curSec = videoRef.current.currentTime;
+        if (exportedPreviewPath) {
+          const nextTicks = Math.round(curSec * TICKS_PER_SECOND);
+          if (videoRef.current.ended) {
+            onPreviewTicksChange(0);
+            onPreviewPlayingChange(false);
+            return;
+          }
+          onPreviewTicksChange(nextTicks);
+        } else if (firstVisualLayer) {
+          const relSec = Math.max(
+            0,
+            curSec - firstVisualLayer.clip.sourceInTicks / TICKS_PER_SECOND
+          );
+          const nextTicks =
+            firstVisualLayer.clip.startTicks +
+            Math.round(relSec * TICKS_PER_SECOND);
+          const clipEnd =
+            firstVisualLayer.clip.startTicks +
+            firstVisualLayer.clip.durationTicks;
+          if (nextTicks >= contentEndTicks) {
+            onPreviewTicksChange(0);
+            onPreviewPlayingChange(false);
+            return;
+          }
+          onPreviewTicksChange(Math.min(nextTicks, clipEnd));
+        }
+        raf = window.requestAnimationFrame(syncFromVideo);
+      };
+      raf = window.requestAnimationFrame(syncFromVideo);
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    // Fallback wall-clock advance for image clips / gaps
+    const startWall = performance.now();
+    const startTicks = previewTicks;
+    let raf = 0;
+    const step = (now: number) => {
+      const next =
+        startTicks + Math.round(((now - startWall) * TICKS_PER_SECOND) / 1000);
+      if (next >= contentEndTicks) {
+        onPreviewTicksChange(0);
+        onPreviewPlayingChange(false);
+        return;
+      }
+      onPreviewTicksChange(next);
+      raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [previewPlaying, activeIsVideo, streamUrl, exportedPreviewPath, contentEndTicks, firstVisualLayer?.clip.id, onPreviewTicksChange, onPreviewPlayingChange]);
+
+  const maxTicks = exportedPreviewPath
+    ? Math.max(1, Math.round(exportedDurationSec * TICKS_PER_SECOND) || contentEndTicks)
+    : Math.max(1, contentEndTicks);
+
+  return (
+    <>
+      <div className="w-full rounded-md border border-zinc-800 bg-black overflow-hidden relative flex items-center justify-center max-h-[260px]">
+        <div
+          style={{
+            aspectRatio: `${Math.max(1, aspectWidth)} / ${Math.max(1, aspectHeight)}`,
+          }}
+          className="relative w-full max-h-[260px] flex items-center justify-center bg-black"
+        >
+          {/* Keep <video> mounted when possible to avoid decoder reinitialization */}
+          <video
+            ref={videoRef}
+            src={activeIsVideo && streamUrl ? streamUrl : undefined}
+            playsInline
+            preload="auto"
+            onLoadedMetadata={(e) => {
+              if (exportedPreviewPath) {
+                setExportedDurationSec(e.currentTarget.duration || 0);
+              }
+            }}
+            className={`w-full h-full object-contain ${
+              activeIsVideo && streamUrl ? "block" : "hidden"
+            }`}
+          />
+          {activeIsImage && streamUrl && (
+            <img
+              src={streamUrl}
+              alt={previewAsset?.fileName ?? "Preview"}
+              className="w-full h-full object-contain"
+            />
+          )}
+          {!streamUrl && (
+            <span className="text-[11px] text-zinc-500">
+              {hasContent ? "Black frame (gap)" : "No clips on timeline"}
+            </span>
+          )}
+        </div>
+
+        {exportedPreviewPath ? (
+          <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+            <span className="px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-700/70 text-[10px] text-emerald-300 font-medium">
+              Exported Output
+            </span>
+            <button
+              type="button"
+              onClick={onClearExportedPreview}
+              className="px-2 py-0.5 rounded bg-black/80 hover:bg-black border border-zinc-700 text-[10px] text-zinc-200 cursor-pointer"
+            >
+              Timeline Preview
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleEditCover}
+            className="absolute bottom-2 left-2 inline-flex items-center gap-1 px-2 py-1 rounded bg-black/75 hover:bg-black border border-zinc-700 text-[10px] text-zinc-200 cursor-pointer"
+          >
+            <ImageIcon className="w-3 h-3 text-sky-400" />
+            Edit Cover
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={!hasContent && !exportedPreviewPath}
+          onClick={() => onPreviewPlayingChange(!previewPlaying)}
+          aria-label={previewPlaying ? "Pause preview" : "Play preview"}
+          className="p-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-zinc-950 disabled:opacity-35 cursor-pointer"
+        >
+          {previewPlaying ? (
+            <Pause className="w-3 h-3 fill-current" />
+          ) : (
+            <Play className="w-3 h-3 fill-current ml-0.5" />
+          )}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={maxTicks}
+          value={Math.min(previewTicks, maxTicks)}
+          onChange={(e) => onUserScrub(Number(e.target.value))}
+          className="flex-1 accent-sky-500 cursor-pointer"
+        />
+        <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+          {formatTimecode(previewTicks, fps)}
+        </span>
+      </div>
+    </>
+  );
+});
 
 export function ExportModal() {
   const activeModal = useEditorStore((s) => s.activeModal);
@@ -111,17 +525,38 @@ export function ExportModal() {
 
   // Preview & Cover editor state
   const [previewTicks, setPreviewTicks] = useState(0);
+  const [seekSignal, setSeekSignal] = useState(0);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const [activePreviewAsset, setActivePreviewAsset] = useState<MediaAsset | null>(null);
+  const [exportedPreviewPath, setExportedPreviewPath] = useState<string | null>(null);
   const [editCoverOpen, setEditCoverOpen] = useState(false);
   const [coverStatus, setCoverStatus] = useState<string | null>(null);
 
   // Export job state
   const [exporting, setExporting] = useState(false);
-  const [progress, setProgress] = useState<ExportProgressEvent | null>(null);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backgrounded, setBackgrounded] = useState(false);
+
+  const handleUserScrub = useCallback((ticks: number) => {
+    setPreviewTicks(ticks);
+    setSeekSignal((s) => s + 1);
+  }, []);
+
+  const handleToggleEditCover = useCallback(() => {
+    setEditCoverOpen((o) => !o);
+    setCoverSettings({
+      ...coverSettings,
+      frameTicks: previewTicks,
+    });
+  }, [coverSettings, previewTicks, setCoverSettings]);
+
+  const handleClearExportedPreview = useCallback(() => {
+    setExportedPreviewPath(null);
+    setPreviewPlaying(false);
+    setPreviewTicks(0);
+    setSeekSignal((s) => s + 1);
+  }, []);
 
   useEffect(() => {
     if (activeModal === "export" && !exporting) {
@@ -129,92 +564,14 @@ export function ExportModal() {
       setOutFps(fps);
       setError(null);
       setResult(null);
-      setProgress(null);
       setPreviewTicks(0);
+      setSeekSignal((s) => s + 1);
       setPreviewPlaying(false);
+      setExportedPreviewPath(null);
       setBackgrounded(false);
       setCoverStatus(null);
     }
   }, [activeModal, defaultBase, fps, exporting]);
-
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let unlisten: (() => void) | undefined;
-    void listen<ExportProgressEvent>("export:progress", (ev) => {
-      setProgress(ev.payload);
-      setActiveExportBanner({
-        timelineName: activeTimelineName,
-        percent: ev.payload.percent,
-        outputType: ev.payload.outputType,
-        encoder: ev.payload.encoder,
-      });
-    }).then((fn) => {
-      unlisten = fn;
-    });
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, [activeTimelineName, setActiveExportBanner]);
-
-  const firstVisualLayer = useMemo(() => {
-    const layers = getActiveVisualLayers(clips, tracks, previewTicks);
-    return layers[layers.length - 1] ?? null;
-  }, [clips, tracks, previewTicks]);
-  const previewAsset = firstVisualLayer
-    ? mediaAssets.find((a) => a.id === firstVisualLayer.clip.assetId) ?? null
-    : null;
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!previewAsset || activeModal !== "export") {
-      setPreviewUrl(null);
-      return;
-    }
-    let alive = true;
-    void resolveMediaStreamUrl(previewAsset.filePath)
-      .catch(() => resolveAssetUrl(previewAsset.filePath))
-      .then((u) => {
-        if (alive) setPreviewUrl(u);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [previewAsset?.filePath, activeModal]);
-
-  useEffect(() => {
-    if (!previewPlaying) {
-      previewVideoRef.current?.pause();
-      return;
-    }
-    const startWall = performance.now();
-    const startTicks = previewTicks;
-    let raf = 0;
-    const step = (now: number) => {
-      const next = startTicks + Math.round(((now - startWall) * TICKS_PER_SECOND) / 1000);
-      if (next >= contentEndTicks) {
-        setPreviewTicks(0);
-        setPreviewPlaying(false);
-        return;
-      }
-      setPreviewTicks(next);
-      raf = window.requestAnimationFrame(step);
-    };
-    raf = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(raf);
-  }, [previewPlaying, contentEndTicks]);
-
-  useEffect(() => {
-    const v = previewVideoRef.current;
-    if (!v || !firstVisualLayer) return;
-    if (Math.abs(v.currentTime - firstVisualLayer.sourceTimeSeconds) > 0.12) {
-      try {
-        v.currentTime = firstVisualLayer.sourceTimeSeconds;
-      } catch {}
-    }
-    if (previewPlaying && v.paused) {
-      void v.play().catch(() => {});
-    }
-  }, [firstVisualLayer?.sourceTimeSeconds, previewPlaying]);
 
   if (activeModal !== "export" || backgrounded) return null;
 
@@ -260,17 +617,12 @@ export function ExportModal() {
   const gifPath = `${destDir}\\${safeName}.gif`;
   const hasContent = contentEndTicks > 0;
   const anySelected = exportVideo || exportAudio || exportGif;
-
-  const etaSeconds =
-    progress && progress.percent > 1 && progress.percent < 100
-      ? Math.max(
-          0,
-          Math.round(
-            ((progress.elapsedMs / 1000) * (100 - progress.percent)) /
-              progress.percent
-          )
-        )
-      : null;
+  const selectedCount =
+    (exportVideo ? 1 : 0) + (exportAudio ? 1 : 0) + (exportGif ? 1 : 0);
+  const estTotalMb =
+    (exportVideo ? estVideoMb : 0) +
+    (exportAudio ? estAudioMb : 0) +
+    (exportGif ? estGifMb : 0);
 
   const handleBrowseDir = async () => {
     try {
@@ -282,11 +634,11 @@ export function ExportModal() {
   };
 
   const handleExportCover = async (ext: "jpg" | "png") => {
-    if (!previewAsset) return;
+    if (!activePreviewAsset) return;
     const out = `${destDir}\\${safeName}-cover.${ext}`;
     try {
       await exportCoverFrame({
-        sourcePath: previewAsset.filePath,
+        sourcePath: activePreviewAsset.filePath,
         seekSeconds: coverSettings.frameTicks / TICKS_PER_SECOND,
         outputPath: out,
       });
@@ -298,10 +650,12 @@ export function ExportModal() {
 
   const handleStartExport = async () => {
     if (!hasContent || !anySelected || exporting) return;
+    // Pause preview by default to avoid GPU/decoder contention with FFmpeg
+    setPreviewPlaying(false);
+    setExportedPreviewPath(null);
     setExporting(true);
     setError(null);
     setResult(null);
-    setProgress(null);
     setActiveBackgroundJobs(1);
 
     const req = {
@@ -366,6 +720,12 @@ export function ExportModal() {
       const res = await startTimelineExport(req);
       setResult(res);
       setActiveExportBanner(null);
+      const completedVideo = res.outputs.find((o) => o.outputType === "video");
+      if (completedVideo) {
+        setExportedPreviewPath(completedVideo.outputPath);
+        setPreviewTicks(0);
+        setSeekSignal((s) => s + 1);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setActiveExportBanner(null);
@@ -407,67 +767,25 @@ export function ExportModal() {
         <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-0 divide-y md:divide-y-0 md:divide-x divide-zinc-800">
           {/* LEFT: Preview + Cover + Timeline Summary */}
           <div className="md:col-span-5 p-4 space-y-3 bg-[#0e1116]">
-            <div className="aspect-video bg-black rounded-md border border-zinc-800 overflow-hidden relative flex items-center justify-center">
-              {previewUrl && previewAsset?.mediaType === "video" ? (
-                <video
-                  ref={previewVideoRef}
-                  src={previewUrl}
-                  muted
-                  playsInline
-                  className="w-full h-full object-contain"
-                />
-              ) : previewUrl && previewAsset?.mediaType === "image" ? (
-                <img
-                  src={previewUrl}
-                  alt={previewAsset.fileName}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <span className="text-[11px] text-zinc-500">
-                  {hasContent ? "Black frame (gap)" : "No clips on timeline"}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditCoverOpen((o) => !o);
-                  setCoverSettings({
-                    ...coverSettings,
-                    frameTicks: previewTicks,
-                  });
-                }}
-                className="absolute bottom-2 left-2 inline-flex items-center gap-1 px-2 py-1 rounded bg-black/75 hover:bg-black border border-zinc-700 text-[10px] text-zinc-200 cursor-pointer"
-              >
-                <ImageIcon className="w-3 h-3 text-sky-400" />
-                Edit Cover
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!hasContent}
-                onClick={() => setPreviewPlaying((p) => !p)}
-                className="p-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-zinc-950 disabled:opacity-35 cursor-pointer"
-              >
-                {previewPlaying ? (
-                  <Pause className="w-3 h-3 fill-current" />
-                ) : (
-                  <Play className="w-3 h-3 fill-current ml-0.5" />
-                )}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, contentEndTicks)}
-                value={Math.min(previewTicks, Math.max(1, contentEndTicks))}
-                onChange={(e) => setPreviewTicks(Number(e.target.value))}
-                className="flex-1 accent-sky-500 cursor-pointer"
-              />
-              <span className="font-mono text-[10px] text-zinc-400 shrink-0">
-                {formatTimecode(previewTicks, fps)}
-              </span>
-            </div>
+            <ExportPreviewPlayer
+              clips={clips}
+              tracks={tracks}
+              mediaAssets={mediaAssets}
+              contentEndTicks={contentEndTicks}
+              fps={fps}
+              aspectWidth={videoDims.width}
+              aspectHeight={videoDims.height}
+              previewTicks={previewTicks}
+              seekSignal={seekSignal}
+              previewPlaying={previewPlaying}
+              exportedPreviewPath={exportedPreviewPath}
+              onClearExportedPreview={handleClearExportedPreview}
+              onPreviewTicksChange={setPreviewTicks}
+              onUserScrub={handleUserScrub}
+              onPreviewPlayingChange={setPreviewPlaying}
+              onToggleEditCover={handleToggleEditCover}
+              onActiveAssetChange={setActivePreviewAsset}
+            />
 
             {editCoverOpen && (
               <div className="p-2.5 rounded bg-[#141820] border border-zinc-700 space-y-2 text-[11px]">
@@ -485,14 +803,14 @@ export function ExportModal() {
                   onChange={(e) => {
                     const t = Number(e.target.value);
                     setCoverSettings({ ...coverSettings, frameTicks: t });
-                    setPreviewTicks(t);
+                    handleUserScrub(t);
                   }}
                   className="w-full accent-sky-500 cursor-pointer"
                 />
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    disabled={!previewAsset}
+                    disabled={!activePreviewAsset}
                     onClick={() => void handleExportCover("jpg")}
                     className="flex-1 px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-40 cursor-pointer"
                   >
@@ -500,7 +818,7 @@ export function ExportModal() {
                   </button>
                   <button
                     type="button"
-                    disabled={!previewAsset}
+                    disabled={!activePreviewAsset}
                     onClick={() => void handleExportCover("png")}
                     className="flex-1 px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-40 cursor-pointer"
                   >
@@ -543,26 +861,46 @@ export function ExportModal() {
                 </span>
               </div>
               {exportVideo && (
-                <div className="flex justify-between">
+                <div
+                  className="flex justify-between"
+                  title="Approximate estimated output size based on duration, resolution, frame rate, codec, and bitrate."
+                >
                   <span className="text-zinc-500 font-sans">Est. Video</span>
                   <span className="text-sky-300">
-                    ~{estVideoMb.toFixed(1)} MB
+                    {formatFileSizeFromMb(estVideoMb)}
                   </span>
                 </div>
               )}
               {exportAudio && (
-                <div className="flex justify-between">
+                <div
+                  className="flex justify-between"
+                  title="Approximate estimated audio-only output size based on format, bitrate/sample rate, and duration."
+                >
                   <span className="text-zinc-500 font-sans">Est. Audio</span>
                   <span className="text-emerald-300">
-                    ~{estAudioMb.toFixed(1)} MB
+                    {formatFileSizeFromMb(estAudioMb)}
                   </span>
                 </div>
               )}
               {exportGif && (
-                <div className="flex justify-between">
+                <div
+                  className="flex justify-between"
+                  title="Approximate estimated GIF output size; actual size varies with frame complexity and palette."
+                >
                   <span className="text-zinc-500 font-sans">Est. GIF</span>
                   <span className="text-amber-300">
-                    ~{estGifMb.toFixed(1)} MB
+                    {formatFileSizeFromMb(estGifMb)}
+                  </span>
+                </div>
+              )}
+              {selectedCount > 1 && (
+                <div
+                  className="flex justify-between pt-1 mt-1 border-t border-zinc-800/80"
+                  title="Combined approximate estimate across all selected export outputs."
+                >
+                  <span className="text-zinc-400 font-sans font-medium">Est. Total</span>
+                  <span className="text-zinc-100 font-medium">
+                    {formatFileSizeFromMb(estTotalMb)}
                   </span>
                 </div>
               )}
@@ -858,33 +1196,11 @@ export function ExportModal() {
               )}
             </div>
 
-            {exporting && progress && (
-              <div className="p-2.5 rounded bg-[#0c0f13] border border-sky-800/60 space-y-1.5">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-sky-300 font-medium inline-flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Exporting {progress.outputType.toUpperCase()} ({progress.encoder})
-                  </span>
-                  <span className="font-mono text-zinc-200">
-                    {progress.percent.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="h-2 rounded bg-zinc-900 overflow-hidden">
-                  <div
-                    className="h-full bg-sky-500 transition-all"
-                    style={{ width: `${Math.min(100, progress.percent)}%` }}
-                  />
-                </div>
-                <div className="flex justify-between font-mono text-[10px] text-zinc-500">
-                  <span>
-                    Elapsed {(progress.elapsedMs / 1000).toFixed(1)}s
-                    {etaSeconds !== null ? ` • ETA ~${etaSeconds}s` : ""}
-                  </span>
-                  <span>
-                    {progress.fps.toFixed(1)} fps • {progress.speed}
-                  </span>
-                </div>
-              </div>
+            {exporting && (
+              <ExportProgressPanel
+                activeTimelineName={activeTimelineName}
+                setActiveExportBanner={setActiveExportBanner}
+              />
             )}
 
             {error && (
@@ -908,17 +1224,33 @@ export function ExportModal() {
                     <span className="truncate">
                       [{o.outputType.toUpperCase()}] {o.encoderUsed}
                       {o.usedCpuFallback ? " (CPU fallback)" : ""} •{" "}
-                      {(o.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
+                      {formatFileSizeFromBytes(o.fileSizeBytes)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void revealProjectLocation(o.outputPath).catch(() => {})
-                      }
-                      className="shrink-0 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200 cursor-pointer"
-                    >
-                      Open
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {o.outputType === "video" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportedPreviewPath(o.outputPath);
+                            setPreviewTicks(0);
+                            setSeekSignal((s) => s + 1);
+                            setPreviewPlaying(true);
+                          }}
+                          className="px-2 py-0.5 rounded bg-sky-950/70 hover:bg-sky-900 border border-sky-700/70 text-sky-200 cursor-pointer"
+                        >
+                          Play
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void revealProjectLocation(o.outputPath).catch(() => {})
+                        }
+                        className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-200 cursor-pointer"
+                      >
+                        Open
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
