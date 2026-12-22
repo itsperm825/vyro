@@ -17,7 +17,7 @@
 | Canonical rational timebase (`35,280,000 ticks/s`) | 1B | **Implemented and verified** | Integer + NTSC rates + `i128`/`BigInt` conversion; 7 Vitest + 3 Cargo tests pass. |
 | Media import, FFprobe, thumbnail & PCM waveform cache | 1B | **Implemented and verified** | Tested with real footage (`1. Lampu Mati dan MC masuk..mp4`), multi-window PTS VFR detection. |
 | Multi-track timeline (drag/drop, split, trim, snap, ripple, lock, undo/redo) | 1C | **Implemented and verified** | 8 Vitest engine tests + prior interactive desktop screenshots. |
-| Dynamic tracks (`+V`/`+A`), cursor-centered `Ctrl+Wheel` zoom, synced scroll | 1C | **Implemented and verified** | Monotonic unique IDs, virtualized vertical rows, scroll-sync verified. |
+| Dynamic tracks (`+V`/`+A`), cursor-centered `Ctrl+Wheel` zoom, synced scroll | 1C | **Implemented and verified** | Monotonic unique IDs, virtualized vertical rows, scroll-sync verified. Extended zoom range (`0.05–400 px/s`), logarithmic slider, Fit button, full-brightness thumbnails, and hidden-track dimming verified by 44 Vitest + 21 Cargo tests; pending visual desktop check. |
 | Multi-Timeline tab bar (`Timeline 01`, `+`, rename, duplicate, delete) | 1D–1E | **Implemented and verified** | Automated tests pass + user manual desktop acceptance PASS (2026-12-21). |
 | Local HTTP Range media server (`media_server.rs`) + QSV/x264 fallback | 1D | **Implemented and verified** | Rust HTTP 206 test passes + user confirmed 30s real video/audio playback PASS (2026-12-21). |
 | Playhead sync (`setPlayheadTicksLive`) + Follow auto-scroll | 1D | **Implemented and verified** | User confirmed playhead sync, Play/Pause, and scrubbing PASS (2026-12-21). |

@@ -3,6 +3,13 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Fixed
+- **Timeline Zoom & Track Visibility Correction** (baseline `b939610`):
+  - Extended timeline zoom-out floor from `10 px/s` to `0.05 px/s` (multi-hour timelines) with logarithmic zoom slider, proportional `- / +` stepping, dynamic `computeFitTimelinePps`, **Fit** button, visible-only dynamic ruler intervals (`1s`–`2h` formatted as `s`/`m:ss`/`h:mm:ss`), and fractional `pixels_per_second: f64` project persistence (backward-compatible with legacy integer JSON).
+  - Fixed unnecessarily dark video thumbnails by rendering normal and locked clip thumbnails at full `opacity-100` on neutral `bg-zinc-900` instead of `opacity-45`/`opacity-30` over tinted backgrounds; selected clips now use a cyan outline (`#28B8DD`).
+  - Added hidden video track visual feedback (`opacity-35` on thumbnail and label when `!track.visible`) while preserving the existing diagonal hatch overlay and lock icon on locked tracks so locked+hidden displays both indicators simultaneously.
+  - Added `width >= 10` guard on `AudioWaveformSvg` at extreme zoom-out.
+
 ### Added
 - **Phase 1F Export Workspace Enhancement**:
   - Two-column `ExportModal` with timeline preview, `Edit Cover` (JPG/PNG export via FFmpeg), approximate file-size estimates, `Export to` directory picker, Video (`480p–4K`, `H.264/H.265`, `MP4/MOV`, `23.976–60 fps`, bitrate presets + custom Mbps, Advanced QSV/CPU selector), independent Audio (`MP3/WAV/AAC/FLAC`), independent GIF (`240p–640p`, `10–30 fps`, `palettegen`/`paletteuse`, no audio), and background export status banner on Homepage.

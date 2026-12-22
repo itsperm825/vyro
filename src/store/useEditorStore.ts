@@ -41,7 +41,12 @@ import {
   saveProjectFile,
 } from "../lib/tauri";
 import { resolveLicenseStatus } from "../config/mediaAudioCategories";
-import { MAX_TIMELINE_PPS, MIN_TIMELINE_PPS } from "../lib/timelineZoom";
+import {
+  computeFitTimelinePps,
+  MAX_TIMELINE_PPS,
+  MIN_TIMELINE_PPS,
+  roundTimelinePps,
+} from "../lib/timelineZoom";
 import type {
   AppView,
   AspectRatio,
@@ -1874,12 +1879,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   fitTimelineToView: (viewportWidthPx) => {
     const s = get();
     const contentEnd = getContentEndTicks(s.clips);
-    const seconds = Math.max(10, contentEnd / TICKS_PER_SECOND);
-    const targetPps = Math.max(
-      MIN_TIMELINE_PPS,
-      Math.min(MAX_TIMELINE_PPS, Math.floor((viewportWidthPx - 80) / seconds))
-    );
-    set({ pixelsPerSecond: targetPps });
+    set({ pixelsPerSecond: computeFitTimelinePps(contentEnd, viewportWidthPx) });
   },
 
   saveAsProject: async () => {
@@ -2197,10 +2197,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
 
   setPixelsPerSecond: (pps) =>
     set({
-      pixelsPerSecond: Math.max(
-        MIN_TIMELINE_PPS,
-        Math.min(MAX_TIMELINE_PPS, Math.round(pps))
-      ),
+      pixelsPerSecond: roundTimelinePps(pps),
     }),
 
   toggleSnapping: () =>

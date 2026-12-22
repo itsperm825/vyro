@@ -95,6 +95,8 @@ All project-wide operations must respect locked clips/tracks, support Undo/Redo,
 - [x] Safe playback pause & resource release when switching timelines
 - [x] Multi-timeline persistence in `.vyro.json` + automatic migration of legacy single-timeline projects into `Timeline 01`
 - [x] Active timeline independent export *(Phase 1F — pending user acceptance)*
+- [x] Extended multi-hour timeline zoom (`0.05–400 px/s`), logarithmic zoom slider, Fit Timeline button, dynamic ruler ticks (`1s`–`2h`), fractional `pixels_per_second` persistence
+- [x] Full-brightness normal & locked video thumbnails (`opacity-100`), cyan selection border (`#28B8DD`), and hidden video track dimming (`opacity-35`) while preserving diagonal lock hatch + lock icon
 
 ---
 

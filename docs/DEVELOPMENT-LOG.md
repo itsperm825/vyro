@@ -2,6 +2,16 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-22 — Timeline Zoom & Track Visibility Correction
+- **Extended Timeline Zoom Range (`timelineZoom.ts`, `useEditorStore.ts`, `TimelinePanel.tsx`, `projects.rs`)**:
+  - Lowered `MIN_TIMELINE_PPS` from `10` to `0.05` px/s (fits ~5.5+ hours in 1000px) with fractional precision (`roundTimelinePps`, 3 decimals) and multiplicative cursor-centered zoom / `- / +` buttons.
+  - Added logarithmic zoom slider (`ppsToSliderValue` / `sliderValueToPps`), **Fit** button wired to `fitTimelineToView` / `computeFitTimelinePps`, and visible-range-only ruler rendering with dynamic `computeTickStepSeconds` (`1s`–`2h`) and `formatRulerLabel`.
+  - Changed `ProjectFile.pixels_per_second` from `i32` to `f64` (verified backward-compatible with legacy integer JSON).
+- **Thumbnail Brightness & Hidden Track Feedback (`TimelinePanel.tsx`)**:
+  - Removed the `opacity-45` / `opacity-30` darkening on video thumbnails (now `opacity-100` on neutral `bg-zinc-900` for both normal and locked tracks). Selected clips use `#28B8DD` cyan outline.
+  - Hidden video tracks (`!track.visible`) dim thumbnail and clip label to `opacity-35` while preserving the existing diagonal lock hatch overlay and lock icon above it so locked+hidden displays both states simultaneously.
+- **Verification**: Vitest **44/44 PASS**, `tsc && vite build` **PASS** (5.46s), Cargo **21/21 PASS** (3.67s).
+
 ## 2026-12-21 — Phase 1F Export Enhancement & Program Monitor Final Correction
 - **Export Workspace (`ExportModal.tsx` + `src-tauri/src/export.rs`)**:
   - Two-column layout: live timeline preview + `Edit Cover` (frame selection + real FFmpeg JPG/PNG export) + duration & approximate per-output file size estimates on left; `Name`, `Export to` directory picker, Video (`480p`–`4K`, `Recommended/Lower/Higher/Custom` bitrate, `H.264/H.265`, `MP4/MOV`, `23.976–60 fps`, Optical flow honestly unavailable, Advanced QSV/CPU selector), independent Audio-only (`MP3/WAV/AAC/FLAC`, bitrate, sample rate), and independent GIF (`240p–640p`, `10–30 fps`, FFmpeg `palettegen`/`paletteuse`, no audio) on right.

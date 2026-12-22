@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { pixelsToTicks, ticksToPixels } from "./timebase";
+import { pixelsToTicks, TICKS_PER_SECOND, ticksToPixels } from "./timebase";
 import {
   computeCursorCenteredZoom,
+  computeFitTimelinePps,
+  computeTickStepSeconds,
+  formatPpsLabel,
+  formatRulerLabel,
   MAX_TIMELINE_PPS,
   MIN_TIMELINE_PPS,
+  ppsToSliderValue,
+  sliderValueToPps,
 } from "./timelineZoom";
 
-describe("timelineZoom (Ctrl + Mouse Wheel cursor-centered zoom)", () => {
+describe("timelineZoom (extended range, fit, ruler & cursor-centered zoom)", () => {
   it("zooms in on negative deltaY and zooms out on positive deltaY", () => {
     const zoomIn = computeCursorCenteredZoom({
       currentPps: 50,
@@ -25,6 +31,68 @@ describe("timelineZoom (Ctrl + Mouse Wheel cursor-centered zoom)", () => {
       headerWidthPx: 160,
     });
     expect(zoomOut.nextPps).toBeLessThan(50);
+  });
+
+  it("supports fractional zoom smoothly below 10 px/s for long timelines", () => {
+    const zoomedOut = computeCursorCenteredZoom({
+      currentPps: 0.5,
+      deltaY: 100,
+      scrollLeft: 200,
+      pointerOffsetInViewport: 560,
+      headerWidthPx: 160,
+    });
+    expect(zoomedOut.nextPps).toBeGreaterThan(MIN_TIMELINE_PPS);
+    expect(zoomedOut.nextPps).toBeLessThan(0.5);
+
+    const zoomedIn = computeCursorCenteredZoom({
+      currentPps: zoomedOut.nextPps,
+      deltaY: -100,
+      scrollLeft: zoomedOut.nextScrollLeft,
+      pointerOffsetInViewport: 560,
+      headerWidthPx: 160,
+    });
+    expect(zoomedIn.nextPps).toBeGreaterThan(zoomedOut.nextPps);
+  });
+
+  it("computes Fit zoom for 30s, 10m, and 1h+ timelines", () => {
+    const viewportW = 1080; // usable = 1000px
+    const pps30s = computeFitTimelinePps(30 * TICKS_PER_SECOND, viewportW);
+    expect(pps30s).toBeCloseTo(1000 / 30, 2);
+
+    const pps10m = computeFitTimelinePps(600 * TICKS_PER_SECOND, viewportW);
+    expect(pps10m).toBeCloseTo(1000 / 600, 2);
+
+    const pps1h = computeFitTimelinePps(3600 * TICKS_PER_SECOND, viewportW);
+    expect(pps1h).toBeGreaterThanOrEqual(MIN_TIMELINE_PPS);
+    expect(pps1h).toBeCloseTo(1000 / 3600, 2);
+
+    const pps3h = computeFitTimelinePps(10800 * TICKS_PER_SECOND, viewportW);
+    expect(pps3h).toBeGreaterThanOrEqual(MIN_TIMELINE_PPS);
+    expect(pps3h).toBeLessThan(pps1h);
+  });
+
+  it("picks spaced ruler intervals and formats labels across hours", () => {
+    expect(computeTickStepSeconds(100)).toBe(1);
+    expect(computeTickStepSeconds(10)).toBe(10);
+    expect(computeTickStepSeconds(0.2)).toBeGreaterThanOrEqual(300);
+    expect(computeTickStepSeconds(MIN_TIMELINE_PPS)).toBeGreaterThanOrEqual(1800);
+
+    expect(formatRulerLabel(0)).toBe("0s");
+    expect(formatRulerLabel(45)).toBe("45s");
+    expect(formatRulerLabel(90)).toBe("1:30");
+    expect(formatRulerLabel(3661)).toBe("1:01:01");
+
+    expect(formatPpsLabel(0.25)).toBe("0.25px/s");
+    expect(formatPpsLabel(2.5)).toBe("2.5px/s");
+    expect(formatPpsLabel(40)).toBe("40px/s");
+  });
+
+  it("round-trips logarithmic zoom slider values across the full range", () => {
+    for (const pps of [MIN_TIMELINE_PPS, 0.25, 1, 10, 40, 120, MAX_TIMELINE_PPS]) {
+      const sliderVal = ppsToSliderValue(pps);
+      const back = sliderValueToPps(sliderVal);
+      expect(Math.abs(back - pps) / pps).toBeLessThan(0.02);
+    }
   });
 
   it("preserves the exact time position underneath the mouse cursor when zooming", () => {

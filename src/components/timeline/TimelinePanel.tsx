@@ -7,6 +7,7 @@ import {
   Info,
   Lock,
   Magnet,
+  Maximize2,
   Plus,
   Redo2,
   Scissors,
@@ -31,8 +32,13 @@ import {
 import { isClipEffectivelyLocked } from "../../lib/timelineEngine";
 import {
   computeCursorCenteredZoom,
+  computeTickStepSeconds,
+  formatPpsLabel,
+  formatRulerLabel,
   MAX_TIMELINE_PPS,
   MIN_TIMELINE_PPS,
+  ppsToSliderValue,
+  sliderValueToPps,
 } from "../../lib/timelineZoom";
 import { useEditorStore } from "../../store/useEditorStore";
 import type { TimelineClip, TimelineSnapshot, Track } from "../../types/editor";
@@ -133,6 +139,7 @@ export function TimelinePanel() {
   const setPlayheadTicks = useEditorStore((s) => s.setPlayheadTicks);
   const pixelsPerSecond = useEditorStore((s) => s.pixelsPerSecond);
   const setPixelsPerSecond = useEditorStore((s) => s.setPixelsPerSecond);
+  const fitTimelineToView = useEditorStore((s) => s.fitTimelineToView);
   const snappingEnabled = useEditorStore((s) => s.snappingEnabled);
   const toggleSnapping = useEditorStore((s) => s.toggleSnapping);
   const snapGuideTicks = useEditorStore((s) => s.snapGuideTicks);
@@ -298,8 +305,7 @@ export function TimelinePanel() {
     snapGuideTicks !== null
       ? ticksToPixels(snapGuideTicks, pixelsPerSecond)
       : null;
-  const tickStepSeconds =
-    pixelsPerSecond < 25 ? 5 : pixelsPerSecond < 60 ? 2 : 1;
+  const tickStepSeconds = computeTickStepSeconds(pixelsPerSecond);
 
   // Viewport culling window (+300px horizontal overscan, +2 rows vertical overscan)
   const visibleMinPx = Math.max(0, viewport.left - 300);
@@ -1007,8 +1013,9 @@ export function TimelinePanel() {
           </span>
           <button
             type="button"
-            onClick={() => setPixelsPerSecond(pixelsPerSecond - 10)}
+            onClick={() => setPixelsPerSecond(pixelsPerSecond / 1.25)}
             aria-label="Zoom out timeline"
+            title="Zoom out timeline"
             className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -1016,22 +1023,45 @@ export function TimelinePanel() {
           <input
             type="range"
             aria-label="Timeline zoom"
-            min={MIN_TIMELINE_PPS}
-            max={MAX_TIMELINE_PPS}
-            value={pixelsPerSecond}
-            onChange={(e) => setPixelsPerSecond(Number(e.target.value))}
+            min={0}
+            max={1000}
+            step={1}
+            value={ppsToSliderValue(pixelsPerSecond, MIN_TIMELINE_PPS, MAX_TIMELINE_PPS)}
+            onChange={(e) =>
+              setPixelsPerSecond(
+                sliderValueToPps(Number(e.target.value), MIN_TIMELINE_PPS, MAX_TIMELINE_PPS)
+              )
+            }
             className="w-20 sm:w-28 accent-sky-500 cursor-pointer"
           />
-          <span className="hidden lg:inline font-mono text-[10px] text-zinc-500 w-12 text-right">
-            {pixelsPerSecond}px/s
+          <span className="hidden lg:inline font-mono text-[10px] text-zinc-500 w-14 text-right">
+            {formatPpsLabel(pixelsPerSecond)}
           </span>
           <button
             type="button"
-            onClick={() => setPixelsPerSecond(pixelsPerSecond + 10)}
+            onClick={() => setPixelsPerSecond(pixelsPerSecond * 1.25)}
             aria-label="Zoom in timeline"
+            title="Zoom in timeline"
             className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const width = Math.max(
+                200,
+                (scrollRef.current?.clientWidth ?? 1000) - TRACK_HEADER_WIDTH_PX
+              );
+              fitTimelineToView(width);
+              if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+            }}
+            aria-label="Fit timeline"
+            title="Fit entire timeline to view"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>Fit</span>
           </button>
         </div>
       </div>
@@ -1063,23 +1093,31 @@ export function TimelinePanel() {
               onPointerDown={startRulerScrub}
               className="h-7 shrink-0 border-b border-zinc-800/90 bg-[#12161d] relative cursor-ew-resize"
             >
-              {Array.from(
-                { length: Math.floor(totalSeconds / tickStepSeconds) + 1 },
-                (_, idx) => {
+              {(() => {
+                const firstIdx = Math.max(
+                  0,
+                  Math.floor(visibleMinPx / (tickStepSeconds * pixelsPerSecond))
+                );
+                const lastIdx = Math.min(
+                  Math.floor(totalSeconds / tickStepSeconds),
+                  Math.ceil(visibleMaxPx / (tickStepSeconds * pixelsPerSecond))
+                );
+                const ticks: React.ReactNode[] = [];
+                for (let idx = firstIdx; idx <= lastIdx; idx++) {
                   const sec = idx * tickStepSeconds;
                   const left = sec * pixelsPerSecond;
-                  if (left < visibleMinPx || left > visibleMaxPx) return null;
-                  return (
+                  ticks.push(
                     <div
                       key={sec}
                       style={{ left: `${left}px` }}
-                      className="absolute top-0 bottom-0 border-l border-zinc-800 pl-1 text-[10px] font-mono text-zinc-500 flex items-end pb-0.5 pointer-events-none"
+                      className="absolute top-0 bottom-0 border-l border-zinc-800 pl-1 text-[10px] font-mono text-zinc-500 flex items-end pb-0.5 pointer-events-none whitespace-nowrap"
                     >
-                      {sec}s
+                      {formatRulerLabel(sec)}
                     </div>
                   );
                 }
-              )}
+                return ticks;
+              })()}
 
               {markers.map((m) => {
                 const mx = ticksToPixels(m.ticks, pixelsPerSecond);
@@ -1296,6 +1334,8 @@ export function TimelinePanel() {
                       const durationSec = clip.durationTicks / TICKS_PER_SECOND;
                       const isLocked = isClipEffectivelyLocked(clip, tracks);
                       const isDisabled = clip.enabled === false;
+                      const isTrackHidden =
+                        track.kind === "video" && !track.visible;
 
                       return (
                         <div
@@ -1304,16 +1344,19 @@ export function TimelinePanel() {
                           onPointerDown={(e) => startClipDrag(e, clip)}
                           onClick={(e) => e.stopPropagation()}
                           onContextMenu={(e) => openClipContextMenu(e, clip)}
+                          data-track-hidden={isTrackHidden ? "true" : "false"}
                           className={`group absolute top-1 bottom-1 rounded overflow-hidden select-none border ${
                             isLocked ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"
                           } ${
                             isAudio
                               ? "bg-emerald-950/75 border-emerald-700/70"
+                              : thumbUrl
+                              ? "bg-zinc-900 border-sky-700/70"
                               : "bg-sky-950/75 border-sky-700/70"
                           } ${isDisabled ? "opacity-45 grayscale" : ""} ${
                             isClipSelected
-                              ? "ring-2 ring-white border-white z-10"
-                              : "hover:brightness-110"
+                              ? "ring-2 ring-[#28B8DD] border-[#28B8DD] z-10"
+                              : ""
                           }`}
                         >
                           {!isAudio && thumbUrl && (
@@ -1324,12 +1367,12 @@ export function TimelinePanel() {
                                 backgroundSize: "auto 100%",
                               }}
                               className={`absolute inset-0 pointer-events-none ${
-                                isLocked ? "opacity-30" : "opacity-45"
+                                isTrackHidden ? "opacity-35" : "opacity-100"
                               }`}
                             />
                           )}
 
-                          {isAudio && <AudioWaveformSvg clip={clip} />}
+                          {isAudio && width >= 10 && <AudioWaveformSvg clip={clip} />}
 
                           {/* Editor-only diagonal hatch overlay for locked clips */}
                           {isLocked && (
@@ -1342,7 +1385,11 @@ export function TimelinePanel() {
                             />
                           )}
 
-                          <div className="relative z-10 px-2 pt-0.5 flex items-center justify-between gap-1 text-[10px] leading-tight pointer-events-none">
+                          <div
+                            className={`relative z-10 px-2 pt-0.5 flex items-center justify-between gap-1 text-[10px] leading-tight pointer-events-none ${
+                              isTrackHidden ? "opacity-35" : ""
+                            }`}
+                          >
                             <span className="font-medium text-zinc-100 truncate drop-shadow flex items-center gap-1">
                               {isLocked && (
                                 <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />

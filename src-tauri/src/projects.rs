@@ -58,7 +58,7 @@ pub struct ProjectFileData {
     pub editing_profile: String,
     pub low_memory_mode: bool,
     pub playhead_ticks: i64,
-    pub pixels_per_second: i32,
+    pub pixels_per_second: f64,
     pub tracks: Vec<ProjectTrack>,
     pub media_assets: Vec<serde_json::Value>,
     pub clips: Vec<serde_json::Value>,
@@ -308,7 +308,7 @@ pub fn create_project_in(
         editing_profile,
         low_memory_mode,
         playhead_ticks: 0,
-        pixels_per_second: 40,
+        pixels_per_second: 40.0,
         tracks: vec![
             ProjectTrack {
                 id: "v2".into(),
@@ -724,6 +724,28 @@ mod tests {
         assert_eq!(reloaded.revision, 15);
         assert_eq!(reloaded.playhead_ticks, 15 * 588_000);
         assert!(!reloaded.recovered_from_backup);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pixels_per_second_preserves_fractional_and_legacy_integer_json() {
+        let dir = temp_test_dir("fractional_pps");
+        let mut proj =
+            create_project_in(&dir, "Long Timeline".into(), "16:9".into(), 30.0, "balanced".into(), true)
+                .unwrap();
+        proj.revision = 2;
+        proj.pixels_per_second = 0.25;
+        let saved = save_project_in(&dir, proj).unwrap();
+        let reloaded = load_project_in(&dir, &saved.file_path).unwrap();
+        assert!((reloaded.pixels_per_second - 0.25).abs() < 1e-6);
+
+        // Legacy integer JSON must still deserialize cleanly
+        let raw = fs::read_to_string(&saved.file_path).unwrap();
+        let legacy = raw.replace("0.25", "40");
+        fs::write(&saved.file_path, legacy).unwrap();
+        let legacy_loaded = load_project_in(&dir, &saved.file_path).unwrap();
+        assert!((legacy_loaded.pixels_per_second - 40.0).abs() < 1e-6);
 
         let _ = fs::remove_dir_all(&dir);
     }
