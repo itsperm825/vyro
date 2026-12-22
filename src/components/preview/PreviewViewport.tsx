@@ -14,6 +14,7 @@ import {
   getActiveVisualLayers,
   getContentEndTicks,
   getPreviewBufferDimensions,
+  resolvePlaybackMediaPath,
 } from "../../lib/playbackEngine";
 import {
   generatePreviewFallbackUrl,
@@ -76,6 +77,8 @@ export function PreviewViewport() {
   const activeTimelineId = useEditorStore((s) => s.activeTimelineId);
   const playbackTelemetry = useEditorStore((s) => s.playbackTelemetry);
   const setPlaybackTelemetry = useEditorStore((s) => s.setPlaybackTelemetry);
+  const playbackSourceMode = useEditorStore((s) => s.playbackSourceMode);
+  const setPlaybackSourceMode = useEditorStore((s) => s.setPlaybackSourceMode);
 
   const activeTimelineName =
     timelines.find((t) => t.id === activeTimelineId)?.name ?? "Timeline 01";
@@ -200,20 +203,30 @@ export function PreviewViewport() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let cancelled = false;
-    const missing = mediaAssets.filter(
-      (a) => a.filePath && !streamUrlMapRef.current.has(a.filePath)
-    );
+    const missing: string[] = [];
+    for (const a of mediaAssets) {
+      if (a.filePath && !streamUrlMapRef.current.has(a.filePath)) {
+        missing.push(a.filePath);
+      }
+      if (
+        a.proxyStatus === "ready" &&
+        a.proxyPath &&
+        !streamUrlMapRef.current.has(a.proxyPath)
+      ) {
+        missing.push(a.proxyPath);
+      }
+    }
     if (missing.length === 0) return;
 
     void Promise.all(
-      missing.map(async (asset) => {
+      missing.map(async (targetPath) => {
         try {
-          const url = await resolveMediaStreamUrl(asset.filePath);
+          const url = await resolveMediaStreamUrl(targetPath);
           if (url && !cancelled) {
-            streamUrlMapRef.current.set(asset.filePath, url);
+            streamUrlMapRef.current.set(targetPath, url);
           }
         } catch (err) {
-          logPlayback("STREAM_REG_ERR", `${asset.filePath}: ${String(err)}`);
+          logPlayback("STREAM_REG_ERR", `${targetPath}: ${String(err)}`);
         }
       })
     ).then(() => {
@@ -228,7 +241,11 @@ export function PreviewViewport() {
   }, [mediaAssets]);
 
   const getMediaUrl = (filePath: string): string | null => {
-    return streamUrlMapRef.current.get(filePath) ?? resolveAssetUrl(filePath);
+    const asset = mediaAssets.find((a) => a.filePath === filePath);
+    const effectivePath = asset
+      ? resolvePlaybackMediaPath(asset, playbackSourceMode).path
+      : filePath;
+    return streamUrlMapRef.current.get(effectivePath) ?? resolveAssetUrl(effectivePath);
   };
 
   const contentEndTicks = getContentEndTicks(clips);
@@ -747,15 +764,35 @@ export function PreviewViewport() {
           <span className="font-medium text-[11px] text-zinc-300 truncate">
             {activeTimelineName}
           </span>
-          <span className="font-mono text-[10px] text-zinc-500 shrink-0">
-            {bufferDims.width}×{bufferDims.height}
-            {isPlaying && playbackTelemetry
-              ? ` • ${playbackTelemetry.actualFps} fps`
-              : ""}
-            {playbackTelemetry && playbackTelemetry.droppedFrames > 0
-              ? ` • drop ${playbackTelemetry.droppedFrames}`
-              : ""}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const order = ["auto", "proxy", "original"] as const;
+                const next = order[(order.indexOf(playbackSourceMode) + 1) % order.length];
+                setPlaybackSourceMode(next);
+              }}
+              title={`Playback source: ${playbackSourceMode.toUpperCase()} (click to cycle Auto / Proxy / Original; Export always uses Original)`}
+              className={`px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase cursor-pointer ${
+                playbackSourceMode === "proxy"
+                  ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                  : playbackSourceMode === "original"
+                  ? "bg-zinc-900 border-zinc-700 text-zinc-200"
+                  : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {playbackSourceMode}
+            </button>
+            <span className="font-mono text-[10px] text-zinc-500">
+              {bufferDims.width}×{bufferDims.height}
+              {isPlaying && playbackTelemetry
+                ? ` • ${playbackTelemetry.actualFps} fps`
+                : ""}
+              {playbackTelemetry && playbackTelemetry.droppedFrames > 0
+                ? ` • drop ${playbackTelemetry.droppedFrames}`
+                : ""}
+            </span>
+          </div>
         </div>
       )}
 

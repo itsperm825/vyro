@@ -5,6 +5,7 @@ pub mod hardware;
 pub mod media;
 pub mod media_server;
 pub mod projects;
+pub mod proxy;
 pub mod startup_log;
 pub mod timebase;
 
@@ -177,6 +178,23 @@ async fn export_cover_frame(
 }
 
 #[tauri::command]
+async fn generate_proxy_media(request: proxy::ProxyRequest) -> Result<proxy::ProxyResult, String> {
+    tauri::async_runtime::spawn_blocking(move || proxy::generate_proxy_sync(request))
+        .await
+        .map_err(|e| format!("Proxy task failed: {e}"))?
+}
+
+#[tauri::command]
+fn cancel_proxy_generation() {
+    proxy::cancel_active_proxy();
+}
+
+#[tauri::command]
+fn remove_proxy_file(proxy_path: String) -> Result<(), String> {
+    proxy::remove_proxy_file_safe(&proxy_path)
+}
+
+#[tauri::command]
 fn log_frontend_event(stage: String, message: String) {
     startup_log::log_line(&format!("FE:{stage}"), &message);
 }
@@ -253,6 +271,9 @@ pub fn run() {
             export_timeline_video,
             cancel_timeline_export,
             export_cover_frame,
+            generate_proxy_media,
+            cancel_proxy_generation,
+            remove_proxy_file,
             log_frontend_event,
             get_dev_validation_stage,
             write_dev_validation_report

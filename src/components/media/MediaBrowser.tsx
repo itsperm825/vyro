@@ -142,6 +142,9 @@ export function MediaBrowser() {
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
   const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
   const selectMedia = useEditorStore((s) => s.selectMedia);
+  const generateAssetProxy = useEditorStore((s) => s.generateAssetProxy);
+  const cancelAssetProxy = useEditorStore((s) => s.cancelAssetProxy);
+  const removeAssetProxy = useEditorStore((s) => s.removeAssetProxy);
   const removeMediaAsset = useEditorStore((s) => s.removeMediaAsset);
   const importingMedia = useEditorStore((s) => s.importingMedia);
   const importErrors = useEditorStore((s) => s.importErrors);
@@ -195,28 +198,58 @@ export function MediaBrowser() {
         : "text-zinc-400 hover:text-zinc-200 hover:bg-[#20242B]/80"
     }`;
 
-  const buildAssetMenuEntries = (asset: MediaAsset): ContextMenuEntry[] => [
-    {
-      type: "item",
-      id: "m-add",
-      label: "Add to Timeline",
-      onSelect: () => placeAssetOnTimeline(asset.id),
-    },
-    {
-      type: "item",
-      id: "m-reveal",
-      label: "Open File Location",
-      onSelect: () => void revealProjectLocation(asset.filePath).catch(() => {}),
-    },
-    { type: "separator", id: "m-sep" },
-    {
-      type: "item",
-      id: "m-remove",
-      label: "Remove from Project Library",
-      danger: true,
-      onSelect: () => removeMediaAsset(asset.id),
-    },
-  ];
+  const buildAssetMenuEntries = (asset: MediaAsset): ContextMenuEntry[] => {
+    const entries: ContextMenuEntry[] = [
+      {
+        type: "item",
+        id: "m-add",
+        label: "Add to Timeline",
+        onSelect: () => placeAssetOnTimeline(asset.id),
+      },
+    ];
+    if (asset.mediaType === "video") {
+      if (asset.proxyStatus === "generating") {
+        entries.push({
+          type: "item",
+          id: "m-proxy-cancel",
+          label: "Cancel Proxy Generation",
+          onSelect: () => void cancelAssetProxy(),
+        });
+      } else {
+        entries.push({
+          type: "item",
+          id: "m-proxy-gen",
+          label: asset.proxyStatus === "ready" ? "Regenerate Proxy" : "Generate Proxy (720p)",
+          onSelect: () => void generateAssetProxy(asset.id),
+        });
+      }
+      if (asset.proxyPath) {
+        entries.push({
+          type: "item",
+          id: "m-proxy-del",
+          label: "Remove Proxy (Keep Original)",
+          onSelect: () => void removeAssetProxy(asset.id),
+        });
+      }
+    }
+    entries.push(
+      {
+        type: "item",
+        id: "m-reveal",
+        label: "Open File Location",
+        onSelect: () => void revealProjectLocation(asset.filePath).catch(() => {}),
+      },
+      { type: "separator", id: "m-sep" },
+      {
+        type: "item",
+        id: "m-remove",
+        label: "Remove from Project Library",
+        danger: true,
+        onSelect: () => removeMediaAsset(asset.id),
+      }
+    );
+    return entries;
+  };
 
   return (
     <section

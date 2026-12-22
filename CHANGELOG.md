@@ -9,6 +9,10 @@ Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code bas
 - **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
 - **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
+### Added (Phase 2B — `develop/phase-2`)
+- **Offline Proxy Media Pipeline**: `src-tauri/src/proxy.rs` (short-GOP H.264 `360p/540p/720p/1080p`, QSV with `libx264` fallback, atomic publication + `ffprobe` validation, cancellation, reuse, safe removal guard), `Auto | Proxy | Original` Program Monitor selector, and Media Browser context-menu actions (`Generate/Regenerate/Cancel/Remove Proxy`). Export and cover generation always use original source media.
+- Verified real FFmpeg seek speedup: `1080p30_longgop` `108 → 44 ms` (-59.3%), `4k30_h264` `247 → 47 ms` (-81.0%), `4k30_hevc` `495 → 51 ms` (-89.7%).
+
 ### Verified
 - **Phase 1G Automated Integration & FFprobe Matrix** (following user **14/14 PASS** timeline acceptance on `bc7e0e6`):
   - Vitest **53/53 PASS**, `tsc && vite build` **PASS**, Cargo **21/21 PASS**, and **12/12** real FFmpeg/FFprobe export scenarios (H.264/HEVC, MP4/MOV, QSV/CPU, 720p/1080p/4K, portrait/square, MP3/WAV/AAC/FLAC, GIF 320p15, Unicode/spaces path).

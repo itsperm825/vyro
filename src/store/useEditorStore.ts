@@ -21,11 +21,14 @@ import {
 } from "../lib/timelineEngine";
 import { getContentEndTicks } from "../lib/playbackEngine";
 import {
+  cancelProxyGeneration,
   clearThumbnailCache,
   createProjectFile,
   deleteProjectFile,
   extractAudioFromVideo,
   fetchAssetRegistry,
+  generateProxyMedia,
+  removeProxyFile,
   fetchCacheStats,
   fetchRecentProjects,
   fetchSystemDiagnostics,
@@ -65,6 +68,7 @@ import type {
   MediaSortKey,
   PersistedTimelineSequence,
   PlacementPolicy,
+  PlaybackSourceMode,
   PlaybackTelemetry,
   PreviewResolution,
   ProjectCoverSettings,
@@ -382,6 +386,9 @@ export interface EditorState {
   pixelsPerSecond: number;
   isPlaying: boolean;
   previewResolution: PreviewResolution;
+  playbackSourceMode: PlaybackSourceMode;
+  proxyResolution: 360 | 540 | 720 | 1080;
+  proxyEncoder: "auto" | "qsv" | "cpu";
   playbackTelemetry: PlaybackTelemetry | null;
   snappingEnabled: boolean;
   mainTrackMagnet: boolean;
@@ -516,6 +523,12 @@ export interface EditorState {
   stopPlayback: () => void;
   jumpToContentEnd: () => void;
   setPreviewResolution: (res: PreviewResolution) => void;
+  setPlaybackSourceMode: (mode: PlaybackSourceMode) => void;
+  setProxyResolution: (res: 360 | 540 | 720 | 1080) => void;
+  setProxyEncoder: (enc: "auto" | "qsv" | "cpu") => void;
+  generateAssetProxy: (assetId: string) => Promise<void>;
+  cancelAssetProxy: () => Promise<void>;
+  removeAssetProxy: (assetId: string) => Promise<void>;
   setPlaybackTelemetry: (telemetry: PlaybackTelemetry | null) => void;
   setPixelsPerSecond: (pps: number) => void;
   toggleSnapping: () => void;
@@ -684,6 +697,9 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   pixelsPerSecond: 40,
   isPlaying: false,
   previewResolution: "half",
+  playbackSourceMode: "auto",
+  proxyResolution: 720,
+  proxyEncoder: "auto",
   playbackTelemetry: null,
   snappingEnabled: true,
   mainTrackMagnet: false,
@@ -2212,6 +2228,107 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     })),
 
   setPreviewResolution: (previewResolution) => set({ previewResolution }),
+
+  setPlaybackSourceMode: (playbackSourceMode) => set({ playbackSourceMode }),
+
+  setProxyResolution: (proxyResolution) => set({ proxyResolution }),
+
+  setProxyEncoder: (proxyEncoder) => set({ proxyEncoder }),
+
+  generateAssetProxy: async (assetId) => {
+    const s = get();
+    const asset = s.mediaAssets.find((a) => a.id === assetId);
+    if (!asset || asset.mediaType !== "video") return;
+
+    set((state) => ({
+      mediaAssets: state.mediaAssets.map((a) =>
+        a.id === assetId ? { ...a, proxyStatus: "generating", proxyError: null } : a
+      ),
+      timelineNotice: {
+        kind: "info",
+        message: `Generating ${state.proxyResolution}p proxy for "${asset.fileName}"…`,
+      },
+    }));
+
+    try {
+      const res = await generateProxyMedia({
+        sourcePath: asset.filePath,
+        targetHeight: s.proxyResolution,
+        encoderMode: s.proxyEncoder,
+      });
+      set((state) => ({
+        mediaAssets: state.mediaAssets.map((a) =>
+          a.id === assetId
+            ? {
+                ...a,
+                proxyPath: res.proxyPath,
+                proxyStatus: "ready",
+                proxyResolution: res.targetHeight as 360 | 540 | 720 | 1080,
+                proxyError: null,
+              }
+            : a
+        ),
+        hasUnsavedChanges: true,
+        timelineNotice: {
+          kind: "info",
+          message: res.reusedExisting
+            ? `Reused existing ${res.targetHeight}p proxy for "${asset.fileName}".`
+            : `Proxy ready (${res.targetHeight}p, ${res.encoderUsed}${res.usedCpuFallback ? " fallback" : ""}) for "${asset.fileName}".`,
+        },
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const cancelled = msg.toLowerCase().includes("cancel");
+      set((state) => ({
+        mediaAssets: state.mediaAssets.map((a) =>
+          a.id === assetId
+            ? {
+                ...a,
+                proxyStatus: cancelled ? "cancelled" : "failed",
+                proxyError: cancelled ? null : msg,
+              }
+            : a
+        ),
+        timelineNotice: {
+          kind: cancelled ? "info" : "warning",
+          message: cancelled
+            ? `Proxy generation cancelled for "${asset.fileName}".`
+            : `Proxy failed: ${msg}`,
+        },
+      }));
+    }
+  },
+
+  cancelAssetProxy: async () => {
+    await cancelProxyGeneration();
+  },
+
+  removeAssetProxy: async (assetId) => {
+    const asset = get().mediaAssets.find((a) => a.id === assetId);
+    if (!asset?.proxyPath) return;
+    try {
+      await removeProxyFile(asset.proxyPath);
+      set((state) => ({
+        mediaAssets: state.mediaAssets.map((a) =>
+          a.id === assetId
+            ? { ...a, proxyPath: null, proxyStatus: "none", proxyResolution: null, proxyError: null }
+            : a
+        ),
+        hasUnsavedChanges: true,
+        timelineNotice: {
+          kind: "info",
+          message: `Removed proxy for "${asset.fileName}" (original media untouched).`,
+        },
+      }));
+    } catch (err) {
+      set({
+        timelineNotice: {
+          kind: "warning",
+          message: err instanceof Error ? err.message : String(err),
+        },
+      });
+    }
+  },
 
   setPlaybackTelemetry: (playbackTelemetry) => set({ playbackTelemetry }),
 

@@ -400,3 +400,37 @@ export async function cancelTimelineExport(): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke<void>("cancel_timeline_export");
 }
+
+export interface ProxyResult {
+  proxyKey: string;
+  proxyPath: string;
+  targetHeight: number;
+  encoderUsed: string;
+  usedCpuFallback: boolean;
+  reusedExisting: boolean;
+  fileSizeBytes: number;
+  durationSeconds: number;
+  elapsedMs: number;
+}
+
+export async function generateProxyMedia(request: {
+  sourcePath: string;
+  targetHeight: 360 | 540 | 720 | 1080;
+  encoderMode: "auto" | "qsv" | "cpu";
+  outputDir?: string | null;
+}): Promise<ProxyResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("Proxy generation requires the VYRO desktop runtime.");
+  }
+  return invoke<ProxyResult>("generate_proxy_media", { request });
+}
+
+export async function cancelProxyGeneration(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke<void>("cancel_proxy_generation");
+}
+
+export async function removeProxyFile(proxyPath: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke<void>("remove_proxy_file", { proxyPath });
+}

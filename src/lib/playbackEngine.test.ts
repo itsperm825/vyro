@@ -7,6 +7,7 @@ import {
   getActiveVisualLayers,
   getContentEndTicks,
   getPreviewBufferDimensions,
+  resolvePlaybackMediaPath,
 } from "./playbackEngine";
 import type { MediaAsset, TimelineClip, Track } from "../types/editor";
 
@@ -211,5 +212,40 @@ describe("playbackEngine (timeline-based multi-track playback)", () => {
     );
     // Only lockedV1 plays audio (disabledV2 & mutedAudio are excluded)
     expect(audio.map((a) => a.clip.id)).toEqual(["c_v1"]);
+  });
+
+  it("resolves proxy playback paths safely and always falls back to original media", () => {
+    const withProxy = {
+      filePath: "D:\\Media\\4k.mp4",
+      proxyPath: "D:\\VyroDev\\cache\\proxies\\prx_720_abc.mp4",
+      proxyStatus: "ready" as const,
+    };
+    const withoutProxy = {
+      filePath: "D:\\Media\\4k.mp4",
+      proxyPath: null,
+      proxyStatus: "none" as const,
+    };
+
+    expect(resolvePlaybackMediaPath(withProxy, "auto")).toEqual({
+      path: withProxy.proxyPath,
+      usingProxy: true,
+      fallbackToOriginal: false,
+    });
+    expect(resolvePlaybackMediaPath(withProxy, "proxy").usingProxy).toBe(true);
+    expect(resolvePlaybackMediaPath(withProxy, "original")).toEqual({
+      path: withProxy.filePath,
+      usingProxy: false,
+      fallbackToOriginal: false,
+    });
+    expect(resolvePlaybackMediaPath(withoutProxy, "proxy")).toEqual({
+      path: withoutProxy.filePath,
+      usingProxy: false,
+      fallbackToOriginal: true,
+    });
+    expect(resolvePlaybackMediaPath(withoutProxy, "auto")).toEqual({
+      path: withoutProxy.filePath,
+      usingProxy: false,
+      fallbackToOriginal: false,
+    });
   });
 });

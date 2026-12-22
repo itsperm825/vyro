@@ -5,6 +5,7 @@ import type {
   CustomAspectRatio,
   EditingProfile,
   MediaAsset,
+  PlaybackSourceMode,
   PreviewResolution,
   TimelineClip,
   Track,
@@ -70,6 +71,29 @@ export function isClipActiveAt(clip: TimelineClip, playheadTicks: number): boole
  * so higher tracks (e.g. V2) composite over lower tracks (e.g. V1).
  * Tracks are stored top-to-bottom in `tracks` (`[V2, V1, A1, A2]`).
  */
+/**
+ * Selects the playback media path for preview only (never used for final export).
+ * Export and final cover generation must always read `asset.filePath` directly.
+ */
+export function resolvePlaybackMediaPath(
+  asset: Pick<MediaAsset, "filePath" | "proxyPath" | "proxyStatus">,
+  mode: PlaybackSourceMode
+): { path: string; usingProxy: boolean; fallbackToOriginal: boolean } {
+  if (mode === "original") {
+    return { path: asset.filePath, usingProxy: false, fallbackToOriginal: false };
+  }
+  const hasReadyProxy =
+    asset.proxyStatus === "ready" && Boolean(asset.proxyPath && asset.proxyPath.trim());
+  if (hasReadyProxy) {
+    return { path: asset.proxyPath!, usingProxy: true, fallbackToOriginal: false };
+  }
+  return {
+    path: asset.filePath,
+    usingProxy: false,
+    fallbackToOriginal: mode === "proxy",
+  };
+}
+
 export function getActiveVisualLayers(
   clips: TimelineClip[],
   tracks: Track[],

@@ -2,6 +2,12 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2B Proxy Media Pipeline (`develop/phase-2`)
+- Added `src-tauri/src/proxy.rs` (`PROXY_SCHEMA_VERSION = 1`): deterministic key (`fnv1a64`), short-GOP H.264 (`-g 15 -bf 0`), `360p/540p/720p/1080p` no-upscale filter, `h264_qsv` with automatic `libx264` fallback, atomic `.part.mp4` → `.mp4` publication with `ffprobe` validation, cancellation (`taskkill`), safe removal guard (`prx_*.mp4`), and proxy reuse.
+- Added `resolvePlaybackMediaPath` (`src/lib/playbackEngine.ts`), store proxy actions (`useEditorStore.ts`), `Auto | Proxy | Original` monitor toggle (`PreviewViewport.tsx`), and `Generate/Regenerate/Cancel/Remove Proxy` context-menu actions (`MediaBrowser.tsx`). Export & cover generation always read original `asset.filePath`.
+- Measured real original vs. `720p` proxy median seek latency: `1080p30_longgop` `108 → 44 ms` (-59.3%), `4k30_h264` `247 → 47 ms` (-81.0%), `4k30_hevc` `495 → 51 ms` (-89.7%).
+- Created `docs/PHASE-2B-PROXY-ARCHITECTURE.md` and `docs/PHASE-2B-VALIDATION.md`. Stopped before Phase 2C.
+
 ## 2026-12-23 — Phase 2A Performance Profiling & Benchmark Baseline (`develop/phase-2`)
 - Verified clean `v0.1.0` (`4d82f63`) and backup SHA-256 match (`D:\VyroDev\releases\v0.1.0\`). Created branch `develop/phase-2`.
 - Probed live hardware & FFmpeg capabilities: `i7-13620H`, `15.74 GB` RAM, `Intel UHD Graphics`, Windows 11 Pro (`Balanced`). Runtime-verified both `h264_qsv` and `hevc_qsv` encode **and** decode.

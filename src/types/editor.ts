@@ -130,7 +130,14 @@ export interface MediaAsset {
   thumbnailCached: boolean;
   waveformPeaks: number[] | null;
   isVfr: boolean;
+  /** Optional Phase 2B proxy metadata (never replaces authoritative `filePath` for export). */
+  proxyPath?: string | null;
+  proxyStatus?: "none" | "queued" | "generating" | "ready" | "failed" | "cancelled" | "stale";
+  proxyResolution?: 360 | 540 | 720 | 1080 | null;
+  proxyError?: string | null;
 }
+
+export type PlaybackSourceMode = "auto" | "proxy" | "original";
 
 export interface TimelineClip {
   id: string;
