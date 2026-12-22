@@ -118,7 +118,7 @@ describe("playbackEngine (timeline-based multi-track playback)", () => {
     // In gap at 1s, no visual layers -> black frame
     expect(getActiveVisualLayers([V1_CLIP, V2_CLIP], TRACKS, 1 * TICKS_PER_SECOND)).toEqual([]);
 
-    // Hiding V2 removes it from compositing
+    // Hiding V2 removes it from compositing while keeping its audio independent
     const v2Hidden = TRACKS.map((t) =>
       t.id === "v2" ? { ...t, visible: false } : t
     );
@@ -128,6 +128,11 @@ describe("playbackEngine (timeline-based multi-track playback)", () => {
       5 * TICKS_PER_SECOND
     );
     expect(afterHide.map((l) => l.clip.id)).toEqual(["c_v1"]);
+    expect(
+      getActiveAudioSources([V1_CLIP, V2_CLIP], v2Hidden, [VIDEO_ASSET], 5 * TICKS_PER_SECOND).map(
+        (s) => s.clip.id
+      )
+    ).toEqual(["c_v1", "c_v2"]);
   });
 
   it("honors mute and solo across audio tracks and embedded video audio", () => {

@@ -119,10 +119,9 @@ export function getActiveAudioSources(
     const track = trackMap.get(clip.trackId);
     if (!track) continue;
 
-    // Video tracks only contribute audio if visible & not muted; solo filters all tracks when active
+    // Video visibility affects visuals only; audio follows mute/solo rules independently
     if (track.muted) continue;
     if (anySoloed && !track.solo) continue;
-    if (track.kind === "video" && !track.visible) continue;
 
     const asset = assetMap.get(clip.assetId);
     if (!asset) continue;

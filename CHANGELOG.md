@@ -7,7 +7,8 @@ The project uses semantic versioning in pre-release state while the editing foun
 - **Timeline Zoom & Track Visibility Correction** (baseline `b939610`):
   - Extended timeline zoom-out floor from `10 px/s` to `0.05 px/s` (multi-hour timelines) with logarithmic zoom slider, proportional `- / +` stepping, dynamic `computeFitTimelinePps`, **Fit** button, visible-only dynamic ruler intervals (`1s`–`2h` formatted as `s`/`m:ss`/`h:mm:ss`), and fractional `pixels_per_second: f64` project persistence (backward-compatible with legacy integer JSON).
   - Fixed unnecessarily dark video thumbnails by rendering normal and locked clip thumbnails at full `opacity-100` on neutral `bg-zinc-900` instead of `opacity-45`/`opacity-30` over tinted backgrounds; selected clips now use a cyan outline (`#28B8DD`).
-  - Added hidden video track visual feedback (`opacity-35` on thumbnail and label when `!track.visible`) while preserving the existing diagonal hatch overlay and lock icon on locked tracks so locked+hidden displays both indicators simultaneously.
+  - Added hidden video track visual feedback (`opacity-35` on thumbnail, background, and label when `!track.visible`) while preserving the existing diagonal hatch overlay and lock icon on locked tracks so locked+hidden displays both indicators simultaneously.
+  - Fixed hidden video tracks muting their embedded audio: `playbackEngine.ts` and `export.rs` now keep audio independent of `track.visible`, honoring mute and solo rules only.
   - Added `width >= 10` guard on `AudioWaveformSvg` at extreme zoom-out.
 
 ### Added

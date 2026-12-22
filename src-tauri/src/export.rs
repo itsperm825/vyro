@@ -236,9 +236,6 @@ fn collect_audio_clips<'a>(
         if track.muted || (any_solo && !track.solo) {
             continue;
         }
-        if track.kind == "video" && !track.visible {
-            continue;
-        }
         let Some(asset) = asset_map.get(clip.asset_id.as_str()) else {
             continue;
         };

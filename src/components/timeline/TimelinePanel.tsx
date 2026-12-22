@@ -1350,6 +1350,8 @@ export function TimelinePanel() {
                           } ${
                             isAudio
                               ? "bg-emerald-950/75 border-emerald-700/70"
+                              : isTrackHidden
+                              ? "bg-zinc-950/40 border-sky-900/40"
                               : thumbUrl
                               ? "bg-zinc-900 border-sky-700/70"
                               : "bg-sky-950/75 border-sky-700/70"
