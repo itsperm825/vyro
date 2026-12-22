@@ -2,6 +2,12 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 1G Integration Verification & Timeline Acceptance (`bc7e0e6` 14/14 PASS)
+- **User Acceptance Recorded**: Standalone Windows release at `bc7e0e6` passed **14/14** Final Timeline Regression checks (playhead return to zero, no header overlap, left/right edge auto-scroll, Magnet video/image/audio/trim/OFF, Linkage, Auto Snapping, Preview Axis, Follow Playhead, right-aligned toolbar, Undo/Redo).
+- **Automated Regression Suite**: Vitest **53/53 PASS** (`2.28s`), `tsc && vite build` **PASS** (`5.82s`), Cargo **21/21 PASS** (`3.73s`).
+- **Real FFmpeg/FFprobe Matrix**: **12/12 PASS** (`14s`) covering H.264 QSV 720p, H.264 CPU 1080p, HEVC QSV 1080p, H.264 MOV Portrait 9:16, H.264 MP4 Square 1:1, H.264 QSV 4K, MP3, WAV, AAC, FLAC, palette-generated GIF 320p15 (no audio), and Unicode/spaces output path.
+- Created `docs/PHASE-1-FINAL-VALIDATION.md` and `docs/PHASE-2-BASELINE.md`. Held off on creating release tag `v0.1.0` until user signs off on remaining interactive export checks.
+
 ## 2026-12-22 — Phase 1 Final Functional Regression Correction (8 PASS / 6 FAIL on `c9ba587`)
 - Recorded user desktop acceptance results on `c9ba587`: **8 PASS** (return to zero, no track-header overlap, Magnet trim, Magnet OFF, Preview Axis, Follow, right-aligned toolbar, Undo/Redo) and **6 FAIL** (edge auto-scroll, Magnet delete video/image/audio, Linkage, Auto Snapping).
 - **Root Causes & Fixes**:

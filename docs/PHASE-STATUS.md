@@ -1,8 +1,9 @@
 # VYRO — Phase Status & Foundation Audit
 
-**Audit Date:** 2026-12-21  
-**Version:** `0.2.0-alpha.1` (Pre-release)  
-**Mode:** **FEATURE FREEZE ACTIVE** — Phase 1D and 1E **Accepted & Verified**. Implementing **Phase 1F (Export Engine)** next, followed by **Phase 1G (Integration Testing)**.
+**Audit Date:** 2026-12-23  
+**Version:** `0.2.0-alpha.1` (Pre-release; proposed foundation tag `v0.1.0` awaiting final native export sign-off)  
+**Accepted Timeline Baseline:** `bc7e0e6` — User manual desktop acceptance **14/14 PASS**  
+**Mode:** **FEATURE FREEZE ACTIVE** — Phase 1A–1E accepted, Timeline Regression **14/14 PASS**, Phase 1F/1G automated FFmpeg/FFprobe matrix **12/12 PASS**. Waiting for user sign-off on remaining native export checks before tagging `v0.1.0` and starting Phase 2.
 
 > **Verification Standard**: Build success and unit tests alone do **not** count as full desktop verification. Features verified only by code/unit tests are explicitly classified as *Implemented but not fully verified*.
 

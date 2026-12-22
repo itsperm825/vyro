@@ -3,6 +3,11 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Verified
+- **Phase 1G Automated Integration & FFprobe Matrix** (following user **14/14 PASS** timeline acceptance on `bc7e0e6`):
+  - Vitest **53/53 PASS**, `tsc && vite build` **PASS**, Cargo **21/21 PASS**, and **12/12** real FFmpeg/FFprobe export scenarios (H.264/HEVC, MP4/MOV, QSV/CPU, 720p/1080p/4K, portrait/square, MP3/WAV/AAC/FLAC, GIF 320p15, Unicode/spaces path).
+  - Added `docs/PHASE-1-FINAL-VALIDATION.md` and `docs/PHASE-2-BASELINE.md`.
+
 ### Fixed
 - **Phase 1 Final Functional Regression Correction** (baseline `c9ba587`, following user manual test **8 PASS / 6 FAIL**):
   - **Playhead edge auto-scroll**: Fixed root cause where `startRulerScrub` captured the pointer on the playhead `<div>`, which unmounted as soon as `playheadInViewport` turned `false`, firing `pointercancel` and killing auto-scroll. Now captures on the persistent `scrollRef.current` container with `40 px` edge zones (`28 px/frame` max speed).
