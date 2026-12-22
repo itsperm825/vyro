@@ -2,6 +2,14 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-22 — Phase 1 Final Functional Regression Correction (8 PASS / 6 FAIL on `c9ba587`)
+- Recorded user desktop acceptance results on `c9ba587`: **8 PASS** (return to zero, no track-header overlap, Magnet trim, Magnet OFF, Preview Axis, Follow, right-aligned toolbar, Undo/Redo) and **6 FAIL** (edge auto-scroll, Magnet delete video/image/audio, Linkage, Auto Snapping).
+- **Root Causes & Fixes**:
+  - *Playhead edge auto-scroll* (`TimelinePanel.tsx`, `timelineZoom.ts`): Pointer capture was attached to the playhead DOM node, which unmounted when scrolled out of view and immediately fired `pointercancel`. Switched capture to persistent `scrollRef.current` and widened edge zone to `40 px`.
+  - *Timeline Magnet delete/cut* (`useEditorStore.ts`, `timelineEngine.ts`): `cutSelectedClips` bypassed Magnet (`deleteClips`), and `rippleDeleteClips` did not protect locked clips after the deleted span. Both fixed.
+  - *Linkage* (`TimelinePanel.tsx`): Added `Link/Unlink` to clip right-click context menu and kept the toolbar `Link/Unlink` button always visible (distinct from global `Linkage` toggle `~`).
+  - *Auto Snapping* (`timelineEngine.ts`, `useEditorStore.ts`): `moveClips` now checks start/end edges of **all** movable/linked clips (closest snap target), and screen-pixel tolerance was raised from `10 px` to `14 px`.
+
 ## 2026-12-22 — Critical Timeline Interaction & Magnetic Editing Bug Fix
 - **Playhead Left Boundary & Auto-Scroll (`timelineZoom.ts`, `TimelinePanel.tsx`)**:
   - Root cause: playhead rendered inside the scrollable inner container without lane-viewport clipping, and dragging near/into the sticky header did not auto-scroll `scrollLeft` left toward zero.

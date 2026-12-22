@@ -414,15 +414,17 @@ export function TimelinePanel() {
     e.stopPropagation();
     scrubCleanupRef.current?.();
 
-    const target = e.currentTarget;
     const pointerId = e.pointerId;
     const el = scrollRef.current;
+    // Capture pointer on the persistent scroll container (NEVER the playhead div,
+    // which unmounts when scrolled out of view and would fire pointercancel!).
+    const captureTarget: HTMLElement = el ?? e.currentTarget;
     let latestClientX = e.clientX;
     let autoScrollRaf: number | null = null;
     let active = true;
 
     try {
-      target.setPointerCapture(pointerId);
+      captureTarget.setPointerCapture(pointerId);
     } catch {}
 
     const seekFromLatest = () => {
@@ -478,8 +480,8 @@ export function TimelinePanel() {
         autoScrollRaf = null;
       }
       try {
-        if (target.hasPointerCapture(pointerId)) {
-          target.releasePointerCapture(pointerId);
+        if (captureTarget.hasPointerCapture(pointerId)) {
+          captureTarget.releasePointerCapture(pointerId);
         }
       } catch {}
       window.removeEventListener("pointermove", onMove);
@@ -752,6 +754,24 @@ export function TimelinePanel() {
         id: "c-lock",
         label: lockedAll ? "Unlock Clip" : "Lock Clip",
         onSelect: () => toggleLockSelectedClips(),
+      },
+      {
+        type: "item",
+        id: "c-link",
+        label: targetClips.some((c) => Boolean(c.linkGroupId))
+          ? "Unlink Clip(s)"
+          : "Link Selected Clips",
+        disabled:
+          effectivelyLockedAll ||
+          (targetClips.length < 2 &&
+            !targetClips.some((c) => Boolean(c.linkGroupId))),
+        onSelect: () => {
+          if (targetClips.some((c) => Boolean(c.linkGroupId))) {
+            unlinkSelectedClips();
+          } else {
+            linkSelectedClips();
+          }
+        },
       },
       {
         type: "item",
@@ -1138,25 +1158,29 @@ export function TimelinePanel() {
             )}
           </button>
 
-          {(selectedClipIds.length >= 2 || anySelectedLinked) && (
-            <button
-              type="button"
-              onClick={anySelectedLinked ? unlinkSelectedClips : linkSelectedClips}
-              title={
-                anySelectedLinked
-                  ? "Unlink selected clip(s)"
-                  : "Link selected clips together"
-              }
-              aria-label={anySelectedLinked ? "Unlink clips" : "Link clips"}
-              className={`p-1 rounded border transition-colors cursor-pointer ${
-                anySelectedLinked
-                  ? "bg-[#103447] border-[#28B8DD]/50 text-[#28B8DD]"
-                  : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200"
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={
+              !hasSelection ||
+              (!anySelectedLinked && selectedClipIds.length < 2)
+            }
+            onClick={anySelectedLinked ? unlinkSelectedClips : linkSelectedClips}
+            title={
+              anySelectedLinked
+                ? "Unlink selected clip(s)"
+                : selectedClipIds.length >= 2
+                ? "Link selected clips together"
+                : "Select 2+ clips (Ctrl+Click) to link"
+            }
+            aria-label={anySelectedLinked ? "Unlink clips" : "Link clips"}
+            className={`p-1 rounded border transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer ${
+              anySelectedLinked
+                ? "bg-[#103447] border-[#28B8DD]/50 text-[#28B8DD]"
+                : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200"
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" />
+          </button>
 
           <button
             type="button"

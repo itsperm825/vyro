@@ -1689,11 +1689,10 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       return 0;
     }
     const before = makeSnapshot(s);
-    const nextClips = deleteClips(
-      s.clips,
-      s.tracks,
-      eligible.map((c) => c.id)
-    );
+    const eligibleIds = eligible.map((c) => c.id);
+    const nextClips = s.mainTrackMagnet
+      ? rippleDeleteClips(s.clips, s.tracks, eligibleIds)
+      : deleteClips(s.clips, s.tracks, eligibleIds);
     set({
       clipboardClips: eligible.map((c) => ({ ...c })),
       clips: nextClips,
@@ -2445,7 +2444,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     }
 
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (14 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
     const moved = moveClips(baseClips, state.tracks, effectiveIds, deltaTicks, state.fps, {
@@ -2482,7 +2481,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const state = get();
     const baseClips = options?.baseSnapshot?.clips ?? state.clips;
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (14 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
     const trimmed = trimClipStart(
@@ -2526,7 +2525,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const state = get();
     const baseClips = options?.baseSnapshot?.clips ?? state.clips;
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (14 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
     const trimmed = trimClipEnd(

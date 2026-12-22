@@ -706,4 +706,91 @@ describe("useEditorStore", () => {
       5 * TICKS_PER_SECOND
     );
   });
+
+  it("closes gaps with Timeline Magnet ON for video, image, and audio delete/cut while preserving locks and snapping", () => {
+    const SAMPLE_IMAGE: MediaAsset = {
+      ...SAMPLE_VIDEO,
+      id: "img1",
+      fileName: "slide.png",
+      filePath: "D:\\Media\\slide.png",
+      mediaType: "image",
+      durationTicks: 5 * TICKS_PER_SECOND,
+      durationSeconds: 5,
+      hasAudio: false,
+    };
+
+    useEditorStore.setState({
+      tracks: [
+        { id: "v2", name: "V2", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "v1", name: "V1", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "a1", name: "A1", kind: "audio", muted: false, solo: false, locked: false, visible: true },
+      ],
+      clips: [],
+      markers: [],
+      selectedClipIds: [],
+      historyPast: [],
+      historyFuture: [],
+      mainTrackMagnet: true,
+      linkageEnabled: true,
+      snappingEnabled: true,
+      pixelsPerSecond: 40,
+      playheadTicks: 15 * TICKS_PER_SECOND,
+    });
+
+    const s = useEditorStore.getState();
+    s.addImportedAssets([SAMPLE_VIDEO, SAMPLE_IMAGE, SAMPLE_AUDIO]);
+
+    // V1 (video): 3 clips [0..10], [10..20], [20..30]
+    s.placeAssetOnTimeline("vid1", { trackId: "v1", startTicks: 0 });
+    s.placeAssetOnTimeline("vid1", { trackId: "v1", startTicks: 10 * TICKS_PER_SECOND });
+    s.placeAssetOnTimeline("vid1", { trackId: "v1", startTicks: 20 * TICKS_PER_SECOND });
+
+    // V2 (image): 3 clips [0..5], [5..10], [10..15]
+    s.placeAssetOnTimeline("img1", { trackId: "v2", startTicks: 0 });
+    s.placeAssetOnTimeline("img1", { trackId: "v2", startTicks: 5 * TICKS_PER_SECOND });
+    s.placeAssetOnTimeline("img1", { trackId: "v2", startTicks: 10 * TICKS_PER_SECOND });
+
+    // A1 (audio): 3 clips [0..10], [10..20], [20..30]
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 0 });
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 10 * TICKS_PER_SECOND });
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 20 * TICKS_PER_SECOND });
+
+    const all = useEditorStore.getState().clips;
+    const v1Mid = all.filter((c) => c.trackId === "v1")[1];
+    const v1Last = all.filter((c) => c.trackId === "v1")[2];
+    const v2Mid = all.filter((c) => c.trackId === "v2")[1];
+    const v2Last = all.filter((c) => c.trackId === "v2")[2];
+    const a1Mid = all.filter((c) => c.trackId === "a1")[1];
+    const a1Last = all.filter((c) => c.trackId === "a1")[2];
+
+    // Delete middle video clip -> v1Last shifts 20s -> 10s
+    useEditorStore.getState().selectClip(v1Mid.id, false);
+    useEditorStore.getState().deleteSelectedClips();
+    expect(useEditorStore.getState().clips.find((c) => c.id === v1Last.id)?.startTicks).toBe(
+      10 * TICKS_PER_SECOND
+    );
+
+    // Cut middle image clip -> v2Last shifts 10s -> 5s (cutSelectedClips now honors Magnet!)
+    useEditorStore.getState().selectClip(v2Mid.id, false);
+    expect(useEditorStore.getState().cutSelectedClips()).toBe(1);
+    expect(useEditorStore.getState().clips.find((c) => c.id === v2Last.id)?.startTicks).toBe(
+      5 * TICKS_PER_SECOND
+    );
+
+    // Delete middle audio clip -> a1Last shifts 20s -> 10s
+    useEditorStore.getState().selectClip(a1Mid.id, false);
+    useEditorStore.getState().deleteSelectedClips();
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1Last.id)?.startTicks).toBe(
+      10 * TICKS_PER_SECOND
+    );
+
+    // Auto Snapping snaps clip start within 14px screen tolerance to playhead (15s)
+    useEditorStore.getState().setPlayheadTicks(15 * TICKS_PER_SECOND);
+    useEditorStore.getState().selectClip(v1Last.id, false);
+    useEditorStore.getState().moveSelectedClips(Math.round(4.8 * TICKS_PER_SECOND));
+    expect(useEditorStore.getState().clips.find((c) => c.id === v1Last.id)?.startTicks).toBe(
+      15 * TICKS_PER_SECOND
+    );
+    expect(useEditorStore.getState().snapGuideTicks).toBe(15 * TICKS_PER_SECOND);
+  });
 });

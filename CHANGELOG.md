@@ -4,6 +4,13 @@ All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
 ### Fixed
+- **Phase 1 Final Functional Regression Correction** (baseline `c9ba587`, following user manual test **8 PASS / 6 FAIL**):
+  - **Playhead edge auto-scroll**: Fixed root cause where `startRulerScrub` captured the pointer on the playhead `<div>`, which unmounted as soon as `playheadInViewport` turned `false`, firing `pointercancel` and killing auto-scroll. Now captures on the persistent `scrollRef.current` container with `40 px` edge zones (`28 px/frame` max speed).
+  - **Timeline Magnet delete/cut**: Routed `cutSelectedClips` through `rippleDeleteClips` when Magnet is ON; fixed `rippleDeleteClips` to never shift locked clips or shift across a locked blocker on the same track.
+  - **Linkage**: Added `Link Selected Clips` / `Unlink Clip(s)` directly to the clip right-click context menu and kept the left-toolbar `Link/Unlink` button always visible (clearly distinct from the right-toolbar global `Linkage` toggle).
+  - **Auto Snapping**: Fixed `moveClips` to check start & end edges across **all** moved/linked clips (picking the closest target instead of only `movable[0]`) and increased zoom-independent snap tolerance from `10 px` to `14 px`.
+
+### Fixed
 - **Critical Timeline Interaction & Magnetic Editing Bug Fix** (baseline `8eaeb10`):
   - Playhead drag now uses authoritative `computeTimelinePointerTicks` + `computeEdgeAutoScrollDelta` (`src/lib/timelineZoom.ts`): dragging near/into the sticky track header auto-scrolls smoothly back to `00:00:00:00`, right-edge drag auto-scrolls forward, and auto-scroll cleans up on `pointerup`, `pointercancel`, `window` `blur`, and unmount.
   - Playhead, snap guide, and Preview Axis lines are now clipped strictly to the lane viewport (`playheadX >= viewport.left && playheadX <= viewport.left + laneViewportWidth`), preventing any visual overlap with the sticky track header or toolbar.

@@ -453,26 +453,44 @@ export function moveClips(
       ...options.snap,
       excludeClipIds: movableIds,
     };
-    const anchorClip = movable[0];
-    const startSnap = computeSnapTicks(
-      anchorClip.startTicks + effectiveDelta,
-      clips,
-      snapOpts
-    );
-    const endSnap = computeSnapTicks(
-      anchorClip.startTicks + anchorClip.durationTicks + effectiveDelta,
-      clips,
-      snapOpts
-    );
+    let bestDist = options.snap.thresholdTicks + 1;
+    let bestDelta = effectiveDelta;
+    let bestGuide: number | null = null;
 
-    if (startSnap.snapGuideTicks !== null) {
-      effectiveDelta = startSnap.snappedTicks - anchorClip.startTicks;
-      snapGuideTicks = startSnap.snapGuideTicks;
-    } else if (endSnap.snapGuideTicks !== null) {
-      effectiveDelta =
-        endSnap.snappedTicks -
-        (anchorClip.startTicks + anchorClip.durationTicks);
-      snapGuideTicks = endSnap.snapGuideTicks;
+    for (const m of movable) {
+      const startSnap = computeSnapTicks(
+        m.startTicks + effectiveDelta,
+        clips,
+        snapOpts
+      );
+      if (startSnap.snapGuideTicks !== null) {
+        const d = Math.abs(startSnap.snappedTicks - (m.startTicks + effectiveDelta));
+        if (d < bestDist) {
+          bestDist = d;
+          bestDelta = startSnap.snappedTicks - m.startTicks;
+          bestGuide = startSnap.snapGuideTicks;
+        }
+      }
+      const endSnap = computeSnapTicks(
+        m.startTicks + m.durationTicks + effectiveDelta,
+        clips,
+        snapOpts
+      );
+      if (endSnap.snapGuideTicks !== null) {
+        const d = Math.abs(
+          endSnap.snappedTicks - (m.startTicks + m.durationTicks + effectiveDelta)
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          bestDelta = endSnap.snappedTicks - (m.startTicks + m.durationTicks);
+          bestGuide = endSnap.snapGuideTicks;
+        }
+      }
+    }
+
+    if (bestGuide !== null) {
+      effectiveDelta = bestDelta;
+      snapGuideTicks = bestGuide;
     }
 
     if (minStart + effectiveDelta < 0) {
@@ -822,10 +840,22 @@ export function rippleDeleteClips(
   return remaining.map((c) => {
     const spans = deletedByTrack.get(c.trackId);
     if (!spans) return c;
+    const tr = trackMap.get(c.trackId);
+    if (!tr || tr.locked || c.locked) return c;
     let shift = 0;
     for (const s of spans) {
       if (s.start < c.startTicks) {
-        shift += s.duration;
+        // Do not shift clips across a locked clip on the same track
+        const blockedByLock = remaining.some(
+          (other) =>
+            other.trackId === c.trackId &&
+            (other.locked || trackMap.get(other.trackId)?.locked) &&
+            other.startTicks >= s.start &&
+            other.startTicks < c.startTicks
+        );
+        if (!blockedByLock) {
+          shift += s.duration;
+        }
       }
     }
     return shift > 0

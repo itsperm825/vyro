@@ -177,8 +177,8 @@ export function computeEdgeAutoScrollDelta(params: {
     containerLeft,
     containerRight,
     headerWidthPx,
-    edgeZonePx = 28,
-    maxSpeedPx = 24,
+    edgeZonePx = 40,
+    maxSpeedPx = 28,
   } = params;
   const laneLeftEdge = containerLeft + headerWidthPx;
   if (clientX < laneLeftEdge + edgeZonePx) {
