@@ -1,7 +1,13 @@
 # Changelog
 
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
-The project uses semantic versioning in pre-release state while the editing foundation is under active development.
+
+## [0.1.0] — 2026-12-23 (Stable Core Editing Foundation — Phase 1 Closed)
+
+Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code baseline, `ebdae7e` validation checkpoint).
+- **Automated Verification**: Vitest **53/53 PASS**, Cargo **21/21 PASS**, FFmpeg/FFprobe export matrix **12/12 PASS**.
+- **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
+- **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
 ### Verified
 - **Phase 1G Automated Integration & FFprobe Matrix** (following user **14/14 PASS** timeline acceptance on `bc7e0e6`):

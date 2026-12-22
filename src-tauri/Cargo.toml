@@ -1,6 +1,6 @@
 [package]
 name = "vyro"
-version = "0.2.0-alpha.1"
+version = "0.1.0"
 description = "VYRO — Offline-first desktop video editor. Create Without Limits."
 authors = ["VYRO"]
 edition = "2021"

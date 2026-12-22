@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23  
 **Accepted Timeline Baseline:** `bc7e0e6` (User manual desktop acceptance: **14/14 PASS**)  
-**Proposed Release Version:** `v0.1.0` *(tag NOT created yet — awaiting user confirmation of remaining native export checks)*  
+**Proposed Release Version:** `v0.1.0` — **OFFICIALLY APPROVED & RELEASED (2026-12-23)**  
 **Target Hardware:** Intel Core i7-13620H • Intel UHD Graphics • 16 GB RAM • Windows 11 • SSD
 
 ---
@@ -16,8 +16,8 @@
 | **1C** | Multi-track timeline, dynamic tracks, zoom, locking, toolbar, Magnet, Linkage, Snapping, Preview Axis | **Accepted (14/14 PASS on `bc7e0e6`)** |
 | **1D** | Local HTTP Range media server (`206`), QSV/x264 fallback, playback & playhead sync | **Accepted (user desktop test)** |
 | **1E** | Atomic `.vyro.json` save, revision guard, `.bak` crash recovery, `X` close autosave, multi-timeline | **Accepted (user desktop test)** |
-| **1F** | Two-column Export Workspace (Video/Audio/GIF/Cover), decimal MB/GB formatter, isolated preview | **Automated PASS — awaiting final native export sign-off** |
-| **1G** | End-to-end integration matrix, FFprobe output verification, performance baseline | **Automated PASS — awaiting user approval for `v0.1.0` tag** |
+| **1F** | Two-column Export Workspace (Video/Audio/GIF/Cover), decimal MB/GB formatter, isolated preview | **Accepted (user desktop sign-off)** |
+| **1G** | End-to-end integration matrix, FFprobe output verification, performance baseline | **Accepted (`v0.1.0` released)** |
 
 ---
 
@@ -62,11 +62,11 @@ Executed against `D:\VyroDev\cache\temp\vyro-validation-media\scene_main_30fps.m
 
 ---
 
-## 4. Remaining Checks Awaiting Native User Sign-Off (Gate for `v0.1.0` Tag)
+## 4. Final Native Export & E2E Sign-Off (Completed 2026-12-23 — 14/14 PASS)
 
-- [ ] Export Workspace interactive checks: `Back to Home` during export, cancellation cleanup, completion view playback of exported video, Cover JPG/PNG export.
-- [ ] Full Scenario A (create → import → edit → save → close → relaunch → reopen → export) with real user footage.
-- [ ] Confirm decimal file size display (no `~`, truncated GB) inside the live `ExportModal`.
+- [x] Export Workspace interactive checks: `Back to Home` during export, cancellation cleanup, completion view playback of exported video, Cover JPG/PNG export.
+- [x] Full Scenario A (create → import → edit → save → close → relaunch → reopen → export) with real user footage.
+- [x] Confirm decimal file size display (no `~`, truncated GB) inside the live `ExportModal`.
 
 ## 5. Known Limitations & Deferred Features
 

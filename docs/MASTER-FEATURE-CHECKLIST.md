@@ -99,7 +99,7 @@ All project-wide operations must respect locked clips/tracks, support Undo/Redo,
 - [x] Full-brightness normal & locked video thumbnails (`opacity-100`), cyan selection border (`#28B8DD`), and hidden video track dimming (`opacity-35`) while preserving diagonal lock hatch + lock icon
 - [x] Draggable playhead (12 px hit strip + pointer capture), Main Track (`v1`) empty placeholder + `Cover` trigger, `Trim Left` (`Q`) / `Trim Right` (`W`), inline Marker rename, Main Track Magnet (`P`) + Auto Snapping (`N`) with distinct custom SVG icons, explicit Linkage (`~`), and Preview Axis (`S`)
 - [x] **Phase 1C Final Timeline Regression Acceptance (`bc7e0e6`)**: **14/14 PASS** verified manually on native Windows desktop (playhead to zero, no header overlap, edge auto-scroll, Magnet video/image/audio/trim/OFF, Linkage, Auto Snapping, Preview Axis, Follow Playhead, right-aligned toolbar, Undo/Redo)
-- [ ] **Phase 1F/1G Final Native Export Sign-Off**: Automated FFmpeg/FFprobe matrix **12/12 PASS** (see `docs/PHASE-1-FINAL-VALIDATION.md`); awaiting user manual confirmation of interactive export flows before tagging `v0.1.0`
+- [x] **Phase 1F/1G Final Native Export Sign-Off**: Automated FFmpeg/FFprobe matrix **12/12 PASS** + **user-confirmed Final Manual Acceptance 14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end workflow) — **Phase 1 Closed as `v0.1.0`**
 - [ ] **Deferred Toolbar Tools (Phase 2–3+)**: Voiceover real microphone recording, Crop, Mirror, Rotate, AI Edit, Enhance Quality, Auto Adjust, Remove Background *(not exposed as enabled buttons until engines are ready)*
 
 ---
