@@ -1,11 +1,9 @@
 # VYRO — Phase Status & Foundation Audit
 
 **Audit Date:** 2026-12-23  
-**Version:** `v0.1.0` — **Stable Core Editing Foundation (Phase 1 OFFICIALLY CLOSED)**  
-**Accepted Code Baseline:** `bc7e0e6` (Timeline Regression **14/14 PASS**)  
-**Validation Checkpoint:** `ebdae7e`  
-**Final Acceptance:** Vitest **53/53 PASS** • Cargo **21/21 PASS** • FFmpeg/FFprobe **12/12 PASS** • Manual Timeline **14/14 PASS** • Final Manual Acceptance **14/14 PASS**.  
-**Next:** `docs/PHASE-2-IMPLEMENTATION-PLAN.md` prepared — awaiting explicit user approval before beginning Phase 2.
+**Version:** `v0.1.0` stable tag (`4d82f63`) • Active branch: `develop/phase-2`  
+**Phase 2A:** **Complete (FFmpeg/hardware baseline measured + opt-in `perfTelemetry.ts` added)** — live WebView2 GUI benchmarks marked `PENDING USER RUN`.  
+**Next:** Awaiting explicit user approval before starting **Phase 2B (Proxy Media Pipeline)**.
 
 > **Verification Standard**: Build success and unit tests alone do **not** count as full desktop verification. Features verified only by code/unit tests are explicitly classified as *Implemented but not fully verified*.
 

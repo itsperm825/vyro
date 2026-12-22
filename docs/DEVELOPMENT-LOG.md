@@ -2,6 +2,15 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2A Performance Profiling & Benchmark Baseline (`develop/phase-2`)
+- Verified clean `v0.1.0` (`4d82f63`) and backup SHA-256 match (`D:\VyroDev\releases\v0.1.0\`). Created branch `develop/phase-2`.
+- Probed live hardware & FFmpeg capabilities: `i7-13620H`, `15.74 GB` RAM, `Intel UHD Graphics`, Windows 11 Pro (`Balanced`). Runtime-verified both `h264_qsv` and `hevc_qsv` encode **and** decode.
+- Measured real FFmpeg decode/seek/encode matrix saved to `docs/phase2a-benchmark-results.json`:
+  - `720p30_h264`: seek `65 ms` vs `1080p30_longgop (GOP 300)`: `145 ms` (+46%) vs `4k30_hevc`: `206 ms` (3.17× slower).
+  - Controlled `8K` 1s `hevc_qsv` encode: `3,039 ms` (`0.33×` realtime — proxy-only).
+- Added zero-overhead opt-in telemetry `src/lib/perfTelemetry.ts` (+ `perfTelemetry.test.ts`).
+- Created `docs/PHASE-2A-BENCHMARK-REPORT.md` and `docs/PERFORMANCE-MEASUREMENT-METHODOLOGY.md`. Stopped before Phase 2B awaiting user approval.
+
 ## 2026-12-23 — VYRO `v0.1.0` Official Phase 1 Closure & Stable Foundation Release
 - User confirmed final native Windows desktop acceptance (**14/14 PASS**, including interactive Export Workspace, decimal file size formatting, and end-to-end editing workflow) on top of accepted timeline baseline `bc7e0e6` (**14/14 PASS**).
 - Synchronized version metadata to `0.1.0` in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
