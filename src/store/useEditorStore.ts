@@ -366,7 +366,7 @@ export interface EditorState {
   mediaPanelWidth: number;
   inspectorPanelWidth: number;
   timelineHeight: number;
-  activeModal: "about" | "diagnostics" | "shortcuts" | "export" | null;
+  activeModal: "about" | "diagnostics" | "shortcuts" | "export" | "proxy" | null;
   clipboardClips: TimelineClip[];
 
   // Media Library state (Phase 1B — non-destructive references)
@@ -386,9 +386,15 @@ export interface EditorState {
   pixelsPerSecond: number;
   isPlaying: boolean;
   previewResolution: PreviewResolution;
+  proxyEnabled: boolean;
   playbackSourceMode: PlaybackSourceMode;
   proxyResolution: 360 | 540 | 720 | 1080;
   proxyEncoder: "auto" | "qsv" | "cpu";
+  proxyOutputDir: string;
+  proxyAutoGenerate: boolean;
+  proxyQueue: string[];
+  proxyActiveAssetId: string | null;
+  proxyProgress: Record<string, number>;
   playbackTelemetry: PlaybackTelemetry | null;
   snappingEnabled: boolean;
   mainTrackMagnet: boolean;
@@ -484,7 +490,7 @@ export interface EditorState {
   saveWorkspaceLayout: () => void;
   restoreWorkspaceLayout: () => void;
   resetLayout: () => void;
-  setActiveModal: (modal: "about" | "diagnostics" | "shortcuts" | "export" | null) => void;
+  setActiveModal: (modal: "about" | "diagnostics" | "shortcuts" | "export" | "proxy" | null) => void;
   copySelectedClips: () => number;
   cutSelectedClips: () => number;
   pasteClipsAtPlayhead: () => number;
@@ -523,9 +529,13 @@ export interface EditorState {
   stopPlayback: () => void;
   jumpToContentEnd: () => void;
   setPreviewResolution: (res: PreviewResolution) => void;
+  setProxyEnabled: (enabled: boolean) => void;
   setPlaybackSourceMode: (mode: PlaybackSourceMode) => void;
   setProxyResolution: (res: 360 | 540 | 720 | 1080) => void;
   setProxyEncoder: (enc: "auto" | "qsv" | "cpu") => void;
+  setProxyOutputDir: (dir: string) => void;
+  setProxyAutoGenerate: (enabled: boolean) => void;
+  setProxyProgress: (assetId: string, percent: number) => void;
   generateAssetProxy: (assetId: string) => Promise<void>;
   cancelAssetProxy: () => Promise<void>;
   removeAssetProxy: (assetId: string) => Promise<void>;
@@ -697,9 +707,15 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   pixelsPerSecond: 40,
   isPlaying: false,
   previewResolution: "half",
+  proxyEnabled: true,
   playbackSourceMode: "auto",
   proxyResolution: 720,
   proxyEncoder: "auto",
+  proxyOutputDir: "D:\\VyroDev\\cache\\proxies",
+  proxyAutoGenerate: false,
+  proxyQueue: [],
+  proxyActiveAssetId: null,
+  proxyProgress: {},
   playbackTelemetry: null,
   snappingEnabled: true,
   mainTrackMagnet: false,
@@ -2229,18 +2245,48 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
 
   setPreviewResolution: (previewResolution) => set({ previewResolution }),
 
+  setProxyEnabled: (proxyEnabled) =>
+    set({
+      proxyEnabled,
+      ...(proxyEnabled ? {} : { playbackSourceMode: "original" as const }),
+    }),
+
   setPlaybackSourceMode: (playbackSourceMode) => set({ playbackSourceMode }),
 
   setProxyResolution: (proxyResolution) => set({ proxyResolution }),
 
   setProxyEncoder: (proxyEncoder) => set({ proxyEncoder }),
 
+  setProxyOutputDir: (proxyOutputDir) => set({ proxyOutputDir }),
+
+  setProxyAutoGenerate: (proxyAutoGenerate) => set({ proxyAutoGenerate }),
+
+  setProxyProgress: (assetId, percent) =>
+    set((state) => ({
+      proxyProgress: { ...state.proxyProgress, [assetId]: percent },
+    })),
+
   generateAssetProxy: async (assetId) => {
     const s = get();
     const asset = s.mediaAssets.find((a) => a.id === assetId);
     if (!asset || asset.mediaType !== "video") return;
+    // Prevent duplicate jobs targeting the same asset
+    if (s.proxyActiveAssetId === assetId || s.proxyQueue.includes(assetId)) return;
+
+    // Bounded single-job FIFO queue (Low RAM Mode strictly enforces 1 concurrent FFmpeg job)
+    if (s.proxyActiveAssetId !== null) {
+      set((state) => ({
+        proxyQueue: [...state.proxyQueue, assetId],
+        mediaAssets: state.mediaAssets.map((a) =>
+          a.id === assetId ? { ...a, proxyStatus: "queued", proxyError: null } : a
+        ),
+      }));
+      return;
+    }
 
     set((state) => ({
+      proxyActiveAssetId: assetId,
+      proxyProgress: { ...state.proxyProgress, [assetId]: 0 },
       mediaAssets: state.mediaAssets.map((a) =>
         a.id === assetId ? { ...a, proxyStatus: "generating", proxyError: null } : a
       ),
@@ -2252,11 +2298,14 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
 
     try {
       const res = await generateProxyMedia({
+        assetId,
         sourcePath: asset.filePath,
         targetHeight: s.proxyResolution,
         encoderMode: s.proxyEncoder,
+        outputDir: s.proxyOutputDir,
       });
       set((state) => ({
+        proxyActiveAssetId: null,
         mediaAssets: state.mediaAssets.map((a) =>
           a.id === assetId
             ? {
@@ -2280,6 +2329,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       const msg = err instanceof Error ? err.message : String(err);
       const cancelled = msg.toLowerCase().includes("cancel");
       set((state) => ({
+        proxyActiveAssetId: null,
         mediaAssets: state.mediaAssets.map((a) =>
           a.id === assetId
             ? {
@@ -2297,6 +2347,13 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
         },
       }));
     }
+
+    // Drain next queued proxy job sequentially
+    const nextId = get().proxyQueue[0];
+    if (nextId) {
+      set((state) => ({ proxyQueue: state.proxyQueue.slice(1) }));
+      void get().generateAssetProxy(nextId);
+    }
   },
 
   cancelAssetProxy: async () => {
@@ -2307,7 +2364,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const asset = get().mediaAssets.find((a) => a.id === assetId);
     if (!asset?.proxyPath) return;
     try {
-      await removeProxyFile(asset.proxyPath);
+      await removeProxyFile(asset.proxyPath, get().proxyOutputDir);
       set((state) => ({
         mediaAssets: state.mediaAssets.map((a) =>
           a.id === assetId

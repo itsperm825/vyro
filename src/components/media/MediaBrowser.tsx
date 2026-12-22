@@ -145,6 +145,8 @@ export function MediaBrowser() {
   const generateAssetProxy = useEditorStore((s) => s.generateAssetProxy);
   const cancelAssetProxy = useEditorStore((s) => s.cancelAssetProxy);
   const removeAssetProxy = useEditorStore((s) => s.removeAssetProxy);
+  const proxyResolution = useEditorStore((s) => s.proxyResolution);
+  const proxyProgress = useEditorStore((s) => s.proxyProgress);
   const removeMediaAsset = useEditorStore((s) => s.removeMediaAsset);
   const importingMedia = useEditorStore((s) => s.importingMedia);
   const importErrors = useEditorStore((s) => s.importErrors);
@@ -219,7 +221,12 @@ export function MediaBrowser() {
         entries.push({
           type: "item",
           id: "m-proxy-gen",
-          label: asset.proxyStatus === "ready" ? "Regenerate Proxy" : "Generate Proxy (720p)",
+          label:
+            asset.proxyStatus === "ready"
+              ? `Regenerate Proxy (${proxyResolution}p)`
+              : asset.proxyStatus === "failed"
+              ? `Retry Proxy (${proxyResolution}p)`
+              : `Generate Proxy (${proxyResolution}p)`,
           onSelect: () => void generateAssetProxy(asset.id),
         });
       }
@@ -832,6 +839,29 @@ export function MediaBrowser() {
                         <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-[9px] font-mono text-zinc-100">
                           {formatDurationShort(asset.durationSeconds)}
                         </span>
+
+                        {asset.mediaType === "video" &&
+                          asset.proxyStatus &&
+                          asset.proxyStatus !== "none" && (
+                            <span
+                              title={asset.proxyError ?? `Proxy status: ${asset.proxyStatus}`}
+                              className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[8px] font-mono font-bold leading-none ${
+                                asset.proxyStatus === "ready"
+                                  ? "bg-[#103447]/95 text-[#28B8DD] border border-[#28B8DD]/40"
+                                  : asset.proxyStatus === "generating"
+                                  ? "bg-sky-950/95 text-sky-300 border border-sky-700/60"
+                                  : asset.proxyStatus === "failed"
+                                  ? "bg-red-950/95 text-red-300 border border-red-700/60"
+                                  : "bg-zinc-900/90 text-zinc-400 border border-zinc-700/60"
+                              }`}
+                            >
+                              {asset.proxyStatus === "ready"
+                                ? `PRX ${asset.proxyResolution ?? 720}p`
+                                : asset.proxyStatus === "generating"
+                                ? `GEN ${Math.round(proxyProgress[asset.id] ?? 0)}%`
+                                : asset.proxyStatus.toUpperCase()}
+                            </span>
+                          )}
 
                         <div className="absolute top-1 right-1 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button

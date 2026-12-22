@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -35,7 +36,17 @@ pub fn default_proxy_dir() -> PathBuf {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProxyProgressEvent {
+    pub asset_id: String,
+    pub percent: f64,
+    pub encoder: String,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProxyRequest {
+    pub asset_id: Option<String>,
     pub source_path: String,
     pub target_height: u32,
     pub encoder_mode: String, // "auto" | "qsv" | "cpu"
@@ -144,25 +155,44 @@ pub fn cancel_active_proxy() {
     }
 }
 
-pub fn remove_proxy_file_safe(proxy_path: &str) -> Result<(), String> {
+pub fn remove_proxy_file_safe(proxy_path: &str, allowed_dir: Option<&str>) -> Result<(), String> {
     let p = Path::new(proxy_path);
     if !p.exists() {
         return Ok(());
     }
-    // Safety guard: refuse to delete anything outside a proxy cache filename pattern
-    let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if !fname.starts_with("prx_") || !fname.ends_with(".mp4") {
-        return Err("Refusing to remove file that is not a VYRO proxy cache file".into());
+    // Canonical path safety check: target MUST reside inside the approved proxy directory
+    // AND match the managed `prx_*.mp4` naming convention.
+    let base_dir = allowed_dir
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_proxy_dir);
+    let canon_dir = fs::canonicalize(&base_dir)
+        .map_err(|e| format!("Approved proxy directory inaccessible: {e}"))?;
+    let canon_file = fs::canonicalize(p)
+        .map_err(|e| format!("Proxy path inaccessible: {e}"))?;
+    if !canon_file.starts_with(&canon_dir) {
+        return Err("Refusing to remove file outside the approved proxy directory".into());
     }
-    fs::remove_file(p).map_err(|e| format!("Failed to remove proxy file: {e}"))
+    let fname = canon_file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !fname.starts_with("prx_") || !fname.ends_with(".mp4") {
+        return Err("Refusing to remove file that is not a managed VYRO proxy file".into());
+    }
+    fs::remove_file(&canon_file).map_err(|e| format!("Failed to remove proxy file: {e}"))
 }
 
-fn run_proxy_encode(
+fn run_proxy_encode<F>(
     source: &Path,
     temp_out: &Path,
     target_height: u32,
     use_qsv: bool,
-) -> Result<(), String> {
+    source_dur_sec: f64,
+    asset_id: &str,
+    start: Instant,
+    on_progress: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(ProxyProgressEvent),
+{
     if PROXY_CANCEL_FLAG.load(Ordering::SeqCst) {
         return Err("Proxy generation cancelled".into());
     }
@@ -175,9 +205,10 @@ fn run_proxy_encode(
         720 => "3500k",
         _ => "6000k",
     };
+    let encoder_label = if use_qsv { "h264_qsv" } else { "libx264" };
 
     let mut cmd = Command::new(ffmpeg_path());
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i"])
         .arg(source)
         .args(["-vf", &scale_filter, "-g", "15", "-keyint_min", "15", "-bf", "0"]);
 
@@ -198,16 +229,41 @@ fn run_proxy_encode(
 
     cmd.args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
         .arg(temp_out)
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to spawn FFmpeg for proxy: {e}"))?;
     ACTIVE_PROXY_PID.store(child.id(), Ordering::SeqCst);
+
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            if PROXY_CANCEL_FLAG.load(Ordering::SeqCst) {
+                break;
+            }
+            if let Some(val) = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms=")) {
+                if let Ok(us) = val.trim().parse::<f64>() {
+                    let sec = us / 1_000_000.0;
+                    let pct = if source_dur_sec > 0.0 {
+                        (sec / source_dur_sec * 100.0).clamp(0.0, 99.5)
+                    } else {
+                        0.0
+                    };
+                    on_progress(ProxyProgressEvent {
+                        asset_id: asset_id.to_string(),
+                        percent: pct,
+                        encoder: encoder_label.to_string(),
+                        elapsed_ms: start.elapsed().as_millis() as u64,
+                    });
+                }
+            }
+        }
+    }
 
     let output = child.wait_with_output();
     ACTIVE_PROXY_PID.store(0, Ordering::SeqCst);
@@ -223,12 +279,30 @@ fn run_proxy_encode(
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(format!("FFmpeg proxy encode failed: {}", err.trim()));
     }
+    on_progress(ProxyProgressEvent {
+        asset_id: asset_id.to_string(),
+        percent: 100.0,
+        encoder: encoder_label.to_string(),
+        elapsed_ms: start.elapsed().as_millis() as u64,
+    });
     Ok(())
 }
 
 pub fn generate_proxy_sync(req: ProxyRequest) -> Result<ProxyResult, String> {
+    let mut noop = |_ev: ProxyProgressEvent| {};
+    generate_proxy_with_progress(req, &mut noop)
+}
+
+pub fn generate_proxy_with_progress<F>(
+    req: ProxyRequest,
+    on_progress: &mut F,
+) -> Result<ProxyResult, String>
+where
+    F: FnMut(ProxyProgressEvent),
+{
     let start = Instant::now();
     PROXY_CANCEL_FLAG.store(false, Ordering::SeqCst);
+    let asset_id = req.asset_id.clone().unwrap_or_default();
 
     let target_height = validate_target_height(req.target_height)?;
     let source = PathBuf::from(&req.source_path);
@@ -280,20 +354,47 @@ pub fn generate_proxy_sync(req: ProxyRequest) -> Result<ProxyResult, String> {
     let encoder_used: String;
 
     if want_qsv {
-        match run_proxy_encode(&source, &temp_path, target_height, true) {
+        match run_proxy_encode(
+            &source,
+            &temp_path,
+            target_height,
+            true,
+            source_dur,
+            &asset_id,
+            start,
+            on_progress,
+        ) {
             Ok(()) => {
                 encoder_used = "h264_qsv".into();
             }
             Err(e) if req.encoder_mode == "auto" && !PROXY_CANCEL_FLAG.load(Ordering::SeqCst) => {
                 let _ = e;
                 used_cpu_fallback = true;
-                run_proxy_encode(&source, &temp_path, target_height, false)?;
+                run_proxy_encode(
+                    &source,
+                    &temp_path,
+                    target_height,
+                    false,
+                    source_dur,
+                    &asset_id,
+                    start,
+                    on_progress,
+                )?;
                 encoder_used = "libx264".into();
             }
             Err(e) => return Err(e),
         }
     } else {
-        run_proxy_encode(&source, &temp_path, target_height, false)?;
+        run_proxy_encode(
+            &source,
+            &temp_path,
+            target_height,
+            false,
+            source_dur,
+            &asset_id,
+            start,
+            on_progress,
+        )?;
         encoder_used = "libx264".into();
     }
 
@@ -343,6 +444,7 @@ mod tests {
         fs::create_dir_all(&temp_dir).unwrap();
 
         let req = ProxyRequest {
+            asset_id: Some("test_asset".into()),
             source_path: src.to_string_lossy().to_string(),
             target_height: 720,
             encoder_mode: "auto".into(),
@@ -361,13 +463,27 @@ mod tests {
         assert!(second.reused_existing);
         assert_eq!(second.proxy_key, first.proxy_key);
 
-        // 3. Safe removal deletes proxy ONLY and never touches original source
-        remove_proxy_file_safe(&first.proxy_path).expect("safe remove should succeed");
+        // 3. Canonical-path guard refuses deleting a prx_*.mp4 OUTSIDE the approved directory
+        let outside_dir = std::env::temp_dir().join(format!("vyro_outside_{}", std::process::id()));
+        fs::create_dir_all(&outside_dir).unwrap();
+        let spoof = outside_dir.join("prx_720_spoof.mp4");
+        fs::write(&spoof, b"not-managed").unwrap();
+        assert!(remove_proxy_file_safe(
+            &spoof.to_string_lossy(),
+            Some(&temp_dir.to_string_lossy())
+        )
+        .is_err());
+        assert!(spoof.exists());
+        let _ = fs::remove_dir_all(&outside_dir);
+
+        // 4. Safe removal deletes managed proxy inside approved dir ONLY and never touches source
+        remove_proxy_file_safe(&first.proxy_path, Some(&temp_dir.to_string_lossy()))
+            .expect("safe remove should succeed");
         assert!(!Path::new(&first.proxy_path).exists());
         assert!(src.exists());
 
-        // 4. Guard refuses deleting non-proxy files
-        assert!(remove_proxy_file_safe(&src.to_string_lossy()).is_err());
+        // 5. Guard refuses deleting non-proxy files
+        assert!(remove_proxy_file_safe(&src.to_string_lossy(), Some(&temp_dir.to_string_lossy())).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

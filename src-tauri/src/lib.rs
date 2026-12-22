@@ -178,10 +178,18 @@ async fn export_cover_frame(
 }
 
 #[tauri::command]
-async fn generate_proxy_media(request: proxy::ProxyRequest) -> Result<proxy::ProxyResult, String> {
-    tauri::async_runtime::spawn_blocking(move || proxy::generate_proxy_sync(request))
-        .await
-        .map_err(|e| format!("Proxy task failed: {e}"))?
+async fn generate_proxy_media(
+    app: tauri::AppHandle,
+    request: proxy::ProxyRequest,
+) -> Result<proxy::ProxyResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut emit_progress = |ev: proxy::ProxyProgressEvent| {
+            let _ = app.emit("proxy:progress", ev);
+        };
+        proxy::generate_proxy_with_progress(request, &mut emit_progress)
+    })
+    .await
+    .map_err(|e| format!("Proxy task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -190,8 +198,8 @@ fn cancel_proxy_generation() {
 }
 
 #[tauri::command]
-fn remove_proxy_file(proxy_path: String) -> Result<(), String> {
-    proxy::remove_proxy_file_safe(&proxy_path)
+fn remove_proxy_file(proxy_path: String, allowed_dir: Option<String>) -> Result<(), String> {
+    proxy::remove_proxy_file_safe(&proxy_path, allowed_dir.as_deref())
 }
 
 #[tauri::command]

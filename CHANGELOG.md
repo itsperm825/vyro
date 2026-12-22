@@ -9,6 +9,13 @@ Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code bas
 - **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
 - **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
+### Added (Phase 2B Completion — `develop/phase-2`)
+- **Proxy Settings Modal, Real Progress & Canonical-Path Guard**:
+  - Added `ProxySettingsModal.tsx` (Enable/Disable, `Auto | Proxy | Original`, `360p/540p/720p/1080p`, `Auto/QSV/CPU`, configurable storage directory, Auto-generate on import, Low RAM Mode 1-job queue).
+  - Added real FFmpeg `-progress pipe:1` (`proxy:progress` event) + bounded single-job FIFO queue preventing duplicate jobs for the same asset.
+  - Added real Media Browser proxy status badges (`PRX 720p`, `GEN xx%`, `QUEUED`, `FAILED`) and dynamic resolution/retry context-menu labels.
+  - Hardened `remove_proxy_file_safe` with `fs::canonicalize` check rejecting any `prx_*.mp4` file outside the approved proxy directory (verified by unit test).
+
 ### Added (Phase 2B — `develop/phase-2`)
 - **Offline Proxy Media Pipeline**: `src-tauri/src/proxy.rs` (short-GOP H.264 `360p/540p/720p/1080p`, QSV with `libx264` fallback, atomic publication + `ffprobe` validation, cancellation, reuse, safe removal guard), `Auto | Proxy | Original` Program Monitor selector, and Media Browser context-menu actions (`Generate/Regenerate/Cancel/Remove Proxy`). Export and cover generation always use original source media.
 - Verified real FFmpeg seek speedup: `1080p30_longgop` `108 → 44 ms` (-59.3%), `4k30_h264` `247 → 47 ms` (-81.0%), `4k30_hevc` `495 → 51 ms` (-89.7%).

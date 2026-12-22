@@ -79,6 +79,7 @@ export function PreviewViewport() {
   const setPlaybackTelemetry = useEditorStore((s) => s.setPlaybackTelemetry);
   const playbackSourceMode = useEditorStore((s) => s.playbackSourceMode);
   const setPlaybackSourceMode = useEditorStore((s) => s.setPlaybackSourceMode);
+  const setActiveModal = useEditorStore((s) => s.setActiveModal);
 
   const activeTimelineName =
     timelines.find((t) => t.id === activeTimelineId)?.name ?? "Timeline 01";
@@ -782,6 +783,15 @@ export function PreviewViewport() {
               }`}
             >
               {playbackSourceMode}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal("proxy")}
+              title="Open Proxy Media Settings"
+              aria-label="Proxy Media Settings"
+              className="px-1.5 py-0.5 rounded border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-[9px] text-zinc-400 hover:text-[#28B8DD] cursor-pointer"
+            >
+              ⚙
             </button>
             <span className="font-mono text-[10px] text-zinc-500">
               {bufferDims.width}×{bufferDims.height}

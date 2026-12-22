@@ -413,7 +413,15 @@ export interface ProxyResult {
   elapsedMs: number;
 }
 
+export interface ProxyProgressEvent {
+  assetId: string;
+  percent: number;
+  encoder: string;
+  elapsedMs: number;
+}
+
 export async function generateProxyMedia(request: {
+  assetId?: string;
   sourcePath: string;
   targetHeight: 360 | 540 | 720 | 1080;
   encoderMode: "auto" | "qsv" | "cpu";
@@ -430,7 +438,13 @@ export async function cancelProxyGeneration(): Promise<void> {
   return invoke<void>("cancel_proxy_generation");
 }
 
-export async function removeProxyFile(proxyPath: string): Promise<void> {
+export async function removeProxyFile(
+  proxyPath: string,
+  allowedDir?: string | null
+): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke<void>("remove_proxy_file", { proxyPath });
+  return invoke<void>("remove_proxy_file", {
+    proxyPath,
+    allowedDir: allowedDir ?? null,
+  });
 }

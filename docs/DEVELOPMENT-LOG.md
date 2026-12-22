@@ -2,6 +2,11 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2B Proxy Pipeline Completion & Security Audit (`develop/phase-2`)
+- Hardened `src-tauri/src/proxy.rs` `remove_proxy_file_safe` with `fs::canonicalize` directory containment check (rejects spoofed `prx_*.mp4` outside approved proxy dir; verified in Rust unit test).
+- Added real FFmpeg `-progress pipe:1` streaming (`proxy:progress` event), bounded single-job FIFO queue preventing duplicate jobs (`useEditorStore.ts`), `ProxySettingsModal.tsx` (opened from `⚙` in Program Monitor header), and real proxy status badges in `MediaBrowser.tsx`.
+- Stopped before Phase 2C — awaiting user native desktop acceptance.
+
 ## 2026-12-23 — Phase 2B Proxy Media Pipeline (`develop/phase-2`)
 - Added `src-tauri/src/proxy.rs` (`PROXY_SCHEMA_VERSION = 1`): deterministic key (`fnv1a64`), short-GOP H.264 (`-g 15 -bf 0`), `360p/540p/720p/1080p` no-upscale filter, `h264_qsv` with automatic `libx264` fallback, atomic `.part.mp4` → `.mp4` publication with `ffprobe` validation, cancellation (`taskkill`), safe removal guard (`prx_*.mp4`), and proxy reuse.
 - Added `resolvePlaybackMediaPath` (`src/lib/playbackEngine.ts`), store proxy actions (`useEditorStore.ts`), `Auto | Proxy | Original` monitor toggle (`PreviewViewport.tsx`), and `Generate/Regenerate/Cancel/Remove Proxy` context-menu actions (`MediaBrowser.tsx`). Export & cover generation always read original `asset.filePath`.

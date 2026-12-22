@@ -13,6 +13,7 @@ import { TopBar } from "./components/layout/TopBar";
 import { MediaBrowser } from "./components/media/MediaBrowser";
 import { ExportModal } from "./components/modals/ExportModal";
 import { KeyboardShortcutsModal } from "./components/modals/KeyboardShortcutsModal";
+import { ProxySettingsModal } from "./components/modals/ProxySettingsModal";
 import { UnsavedChangesModal } from "./components/modals/UnsavedChangesModal";
 import { WorkspaceModals } from "./components/modals/WorkspaceModals";
 import { PreviewViewport } from "./components/preview/PreviewViewport";
@@ -364,6 +365,7 @@ export function App() {
           <HomePage />
           <WorkspaceModals />
           <ExportModal />
+        <ProxySettingsModal />
           <KeyboardShortcutsModal />
         </>
       ) : (
@@ -408,6 +410,7 @@ export function App() {
           <TimelinePanel />
           <WorkspaceModals />
           <ExportModal />
+        <ProxySettingsModal />
           <KeyboardShortcutsModal />
           <UnsavedChangesModal />
 
