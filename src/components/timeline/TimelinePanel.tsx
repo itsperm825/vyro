@@ -480,6 +480,9 @@ export function TimelinePanel() {
     }
 
     if (isClipEffectivelyLocked(clip, tracks)) {
+      if (!multi) {
+        setPlayheadTicks(clientXToTicks(e.clientX));
+      }
       return;
     }
 
@@ -505,18 +508,24 @@ export function TimelinePanel() {
       });
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       if (moved) {
         commitHistorySnapshot(before);
       } else {
         setSnapGuideTicks(null);
+        // Plain click on a video/audio/image clip moves playhead to clicked position
+        if (!multi) {
+          setPlayheadTicks(clientXToTicks(ev.clientX));
+        }
       }
     };
 
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   const startClipTrim = (
@@ -1718,13 +1727,13 @@ export function TimelinePanel() {
             />
           )}
 
-          {/* Vertical playhead line across track lanes with 12px transparent drag hit area */}
+          {/* Vertical playhead line across track lanes (z-15 stays above clips z-10 & behind sticky left-0 z-20 headers) */}
           <div
             style={{ left: `${TRACK_HEADER_WIDTH_PX + playheadX}px` }}
             onPointerDown={startRulerScrub}
             data-testid="playhead-drag-line"
             title="Drag to scrub playhead"
-            className="absolute top-7 bottom-0 w-3 -ml-[5.5px] flex justify-center cursor-ew-resize z-20"
+            className="absolute top-7 bottom-0 w-3 -ml-[5.5px] flex justify-center cursor-ew-resize z-15"
           >
             <div className="w-px h-full bg-rose-500 pointer-events-none" />
           </div>
