@@ -2,6 +2,13 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-22 — Critical Timeline Interaction & Magnetic Editing Bug Fix
+- **Playhead Left Boundary & Auto-Scroll (`timelineZoom.ts`, `TimelinePanel.tsx`)**:
+  - Root cause: playhead rendered inside the scrollable inner container without lane-viewport clipping, and dragging near/into the sticky header did not auto-scroll `scrollLeft` left toward zero.
+  - Fixed with `computeTimelinePointerTicks`, `computeEdgeAutoScrollDelta` (left/right `28 px` edge auto-scroll loop cleaned up on `pointerup`/`pointercancel`/`blur`/unmount), and strict lane-viewport clipping on playhead, snap guide, and Preview Axis overlays.
+- **General Timeline Magnet (`useEditorStore.ts`)**: Extended Magnet from `v1`-only deletes to all eligible video, image, and audio tracks on delete, Trim Left (`Q`), and Trim Right (`W`), honoring locks and keeping unrelated tracks untouched. Tooltip renamed to **Timeline Magnet**.
+- **Toolbar Layout (`TimelinePanel.tsx`)**: Reorganized into two flex groups within one horizontal bar (Left editing + `+V`/`+A`; Right `ml-auto` toggles + `Fit`/Zoom). Removed redundant toolbar timecode text.
+
 ## 2026-12-22 — Advanced Timeline Interaction, Main Track & Editing Toolbar
 - **Playhead Interaction (`TimelinePanel.tsx`)**: Added transparent `12 px` hit strip along the full vertical playhead line and diamond head, `cursor-ew-resize`, reliable pointer capture (`pointerup`/`pointercancel`), and click-to-seek on empty track lanes.
 - **Main Track & Cover (`TimelinePanel.tsx`, `ExportModal.tsx`, `useEditorStore.ts`)**: Added minimal empty-state placeholder on `v1` (disappears when populated) and `Cover` button wired to `openCoverEditor()` → existing `ExportModal` Edit Cover flow (single authoritative `coverSettings`).

@@ -34,8 +34,9 @@ import {
 import { isClipEffectivelyLocked } from "../../lib/timelineEngine";
 import {
   computeCursorCenteredZoom,
+  computeEdgeAutoScrollDelta,
+  computeTimelinePointerTicks,
   computeTickStepSeconds,
-  formatPpsLabel,
   formatRulerLabel,
   MAX_TIMELINE_PPS,
   MIN_TIMELINE_PPS,
@@ -391,27 +392,91 @@ export function TimelinePanel() {
     const el = scrollRef.current;
     if (!el) return 0;
     const rect = el.getBoundingClientRect();
-    const laneX = Math.max(
-      0,
-      clientX - rect.left + el.scrollLeft - TRACK_HEADER_WIDTH_PX
-    );
-    return pixelsToTicks(laneX, pixelsPerSecond);
+    return computeTimelinePointerTicks({
+      clientX,
+      containerLeft: rect.left,
+      scrollLeft: el.scrollLeft,
+      headerWidthPx: TRACK_HEADER_WIDTH_PX,
+      pixelsPerSecond,
+    });
   };
+
+  const scrubCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      scrubCleanupRef.current?.();
+    };
+  }, []);
 
   const startRulerScrub = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    scrubCleanupRef.current?.();
+
     const target = e.currentTarget;
     const pointerId = e.pointerId;
+    const el = scrollRef.current;
+    let latestClientX = e.clientX;
+    let autoScrollRaf: number | null = null;
+    let active = true;
+
     try {
       target.setPointerCapture(pointerId);
     } catch {}
-    setPlayheadTicks(clientXToTicks(e.clientX));
-    const onMove = (ev: PointerEvent) => {
-      setPlayheadTicks(clientXToTicks(ev.clientX));
+
+    const seekFromLatest = () => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      const rect = scroller.getBoundingClientRect();
+      const pps = useEditorStore.getState().pixelsPerSecond;
+      const ticks = computeTimelinePointerTicks({
+        clientX: latestClientX,
+        containerLeft: rect.left,
+        scrollLeft: scroller.scrollLeft,
+        headerWidthPx: TRACK_HEADER_WIDTH_PX,
+        pixelsPerSecond: pps,
+      });
+      useEditorStore.getState().setPlayheadTicks(ticks);
     };
+
+    seekFromLatest();
+
+    const tickAutoScroll = () => {
+      if (!active || !el) return;
+      const rect = el.getBoundingClientRect();
+      const delta = computeEdgeAutoScrollDelta({
+        clientX: latestClientX,
+        containerLeft: rect.left,
+        containerRight: rect.right,
+        headerWidthPx: TRACK_HEADER_WIDTH_PX,
+      });
+      if (delta !== 0) {
+        const nextScroll = Math.max(0, el.scrollLeft + delta);
+        if (nextScroll !== el.scrollLeft) {
+          el.scrollLeft = nextScroll;
+          seekFromLatest();
+        } else if (delta < 0) {
+          // Reached scrollLeft === 0 -> guarantee exact 00:00:00:00 when pulling into header
+          seekFromLatest();
+        }
+      }
+      autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
+    };
+    autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
+
+    const onMove = (ev: PointerEvent) => {
+      latestClientX = ev.clientX;
+      seekFromLatest();
+    };
+
     const finish = () => {
+      if (!active) return;
+      active = false;
+      if (autoScrollRaf !== null) {
+        window.cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
       try {
         if (target.hasPointerCapture(pointerId)) {
           target.releasePointerCapture(pointerId);
@@ -420,10 +485,15 @@ export function TimelinePanel() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", finish);
+      scrubCleanupRef.current = null;
     };
+
+    scrubCleanupRef.current = finish;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", finish);
   };
 
   const [renamingMarkerId, setRenamingMarkerId] = useState<string | null>(null);
@@ -456,6 +526,17 @@ export function TimelinePanel() {
     previewAxisEnabled && hoverPreviewTicks !== null
       ? ticksToPixels(hoverPreviewTicks, pixelsPerSecond)
       : null;
+  const laneViewportWidth = Math.max(0, viewport.width - TRACK_HEADER_WIDTH_PX);
+  const playheadInViewport =
+    playheadX >= viewport.left && playheadX <= viewport.left + laneViewportWidth;
+  const snapGuideInViewport =
+    snapGuideX !== null &&
+    snapGuideX >= viewport.left &&
+    snapGuideX <= viewport.left + laneViewportWidth;
+  const hoverPreviewInViewport =
+    hoverPreviewX !== null &&
+    hoverPreviewX >= viewport.left &&
+    hoverPreviewX <= viewport.left + laneViewportWidth;
 
   const captureSnapshot = (): TimelineSnapshot => {
     const s = useEditorStore.getState();
@@ -1087,13 +1168,60 @@ export function TimelinePanel() {
             <BookmarkPlus className="w-3.5 h-3.5" />
           </button>
 
-          <span className="h-4 w-px bg-zinc-800 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => addTrack("video")}
+            title="Add video track"
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-sky-300 cursor-pointer"
+          >
+            <Plus className="w-3 h-3" /> V
+          </button>
+          <button
+            type="button"
+            onClick={() => addTrack("audio")}
+            title="Add audio track"
+            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-emerald-300 cursor-pointer"
+          >
+            <Plus className="w-3 h-3" /> A
+          </button>
 
+          {timelineNotice && (
+            <div
+              role="status"
+              data-testid="timeline-notice"
+              className={`ml-1 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] border ${
+                timelineNotice.kind === "warning"
+                  ? "bg-amber-950/60 border-amber-700/60 text-amber-200"
+                  : "bg-sky-950/60 border-sky-700/60 text-sky-200"
+              }`}
+            >
+              {timelineNotice.kind === "warning" ? (
+                <AlertTriangle className="w-3 h-3 shrink-0 text-amber-400" />
+              ) : (
+                <Info className="w-3 h-3 shrink-0 text-sky-400" />
+              )}
+              <span className="max-w-[260px] truncate">
+                {timelineNotice.message}
+              </span>
+              <button
+                type="button"
+                onClick={dismissTimelineNotice}
+                aria-label="Dismiss placement notice"
+                className="p-0.5 rounded hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right group: Magnet, Snapping, Linkage, Preview Axis, Follow, Fit & Zoom */}
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           <button
             type="button"
             onClick={toggleMainTrackMagnet}
-            title="Main Track Magnet: auto-close gaps on Main Track when deleting (P)"
-            aria-label="Main Track Magnet"
+            title="Timeline Magnet: close gaps on edited video, image, and audio tracks (P)"
+            aria-label="Timeline Magnet"
             aria-pressed={mainTrackMagnet}
             className={`p-1 rounded border transition-colors cursor-pointer ${
               mainTrackMagnet
@@ -1152,7 +1280,7 @@ export function TimelinePanel() {
           <button
             type="button"
             onClick={toggleAutoScrollPlayhead}
-            title="Auto-scroll timeline to follow playhead during playback"
+            title="Follow Playhead: auto-scroll timeline during playback"
             className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] border transition-colors cursor-pointer ${
               autoScrollPlayhead
                 ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
@@ -1166,55 +1294,22 @@ export function TimelinePanel() {
 
           <button
             type="button"
-            onClick={() => addTrack("video")}
-            title="Add video track"
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-sky-300 cursor-pointer"
+            onClick={() => {
+              const width = Math.max(
+                200,
+                (scrollRef.current?.clientWidth ?? 1000) - TRACK_HEADER_WIDTH_PX
+              );
+              fitTimelineToView(width);
+              if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+            }}
+            aria-label="Fit timeline"
+            title="Fit entire timeline to view (Shift+Z)"
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
           >
-            <Plus className="w-3 h-3" /> V
-          </button>
-          <button
-            type="button"
-            onClick={() => addTrack("audio")}
-            title="Add audio track"
-            className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-emerald-300 cursor-pointer"
-          >
-            <Plus className="w-3 h-3" /> A
+            <Maximize2 className="w-3 h-3" />
+            <span>Fit</span>
           </button>
 
-          {timelineNotice && (
-            <div
-              role="status"
-              data-testid="timeline-notice"
-              className={`ml-1.5 inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] border ${
-                timelineNotice.kind === "warning"
-                  ? "bg-amber-950/60 border-amber-700/60 text-amber-200"
-                  : "bg-sky-950/60 border-sky-700/60 text-sky-200"
-              }`}
-            >
-              {timelineNotice.kind === "warning" ? (
-                <AlertTriangle className="w-3 h-3 shrink-0 text-amber-400" />
-              ) : (
-                <Info className="w-3 h-3 shrink-0 text-sky-400" />
-              )}
-              <span className="max-w-[420px] truncate">
-                {timelineNotice.message}
-              </span>
-              <button
-                type="button"
-                onClick={dismissTimelineNotice}
-                aria-label="Dismiss placement notice"
-                className="p-0.5 rounded hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden sm:inline font-mono text-[11px] text-zinc-400">
-            {formatTimecode(playheadTicks, fps)}
-          </span>
           <button
             type="button"
             onClick={() => setPixelsPerSecond(pixelsPerSecond / 1.25)}
@@ -1236,11 +1331,8 @@ export function TimelinePanel() {
                 sliderValueToPps(Number(e.target.value), MIN_TIMELINE_PPS, MAX_TIMELINE_PPS)
               )
             }
-            className="w-20 sm:w-28 accent-sky-500 cursor-pointer"
+            className="w-20 sm:w-24 accent-sky-500 cursor-pointer"
           />
-          <span className="hidden lg:inline font-mono text-[10px] text-zinc-500 w-14 text-right">
-            {formatPpsLabel(pixelsPerSecond)}
-          </span>
           <button
             type="button"
             onClick={() => setPixelsPerSecond(pixelsPerSecond * 1.25)}
@@ -1249,23 +1341,6 @@ export function TimelinePanel() {
             className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
           >
             <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const width = Math.max(
-                200,
-                (scrollRef.current?.clientWidth ?? 1000) - TRACK_HEADER_WIDTH_PX
-              );
-              fitTimelineToView(width);
-              if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-            }}
-            aria-label="Fit timeline"
-            title="Fit entire timeline to view"
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-white cursor-pointer"
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>Fit</span>
           </button>
         </div>
       </div>
@@ -1378,16 +1453,18 @@ export function TimelinePanel() {
                 );
               })}
 
-              {/* Playhead head diamond pinned inside sticky ruler (draggable with 12px hit area) */}
-              <div
-                style={{ left: `${playheadX}px` }}
-                onPointerDown={startRulerScrub}
-                title="Drag to scrub playhead"
-                className="absolute top-0 bottom-0 w-3 -ml-[5.5px] flex flex-col items-center cursor-ew-resize z-30"
-              >
-                <div className="w-2.5 h-2.5 bg-rose-500 rotate-45 -mt-0.5 pointer-events-none" />
-                <div className="w-px flex-1 bg-rose-500 pointer-events-none" />
-              </div>
+              {/* Playhead head diamond pinned inside sticky ruler (hidden outside lane viewport) */}
+              {playheadInViewport && (
+                <div
+                  style={{ left: `${playheadX}px` }}
+                  onPointerDown={startRulerScrub}
+                  title="Drag to scrub playhead"
+                  className="absolute top-0 bottom-0 w-3 -ml-[5.5px] flex flex-col items-center cursor-ew-resize z-30"
+                >
+                  <div className="w-2.5 h-2.5 bg-rose-500 rotate-45 -mt-0.5 pointer-events-none" />
+                  <div className="w-px flex-1 bg-rose-500 pointer-events-none" />
+                </div>
+              )}
             </div>
           </div>
 
@@ -1711,32 +1788,34 @@ export function TimelinePanel() {
             )}
           </div>
 
-          {/* Magnetic snap guide line across track lanes (z-15 stays behind sticky left-0 z-20 headers) */}
-          {snapGuideX !== null && (
+          {/* Magnetic snap guide line across track lanes (clipped to lane viewport) */}
+          {snapGuideInViewport && snapGuideX !== null && (
             <div
               style={{ left: `${TRACK_HEADER_WIDTH_PX + snapGuideX}px` }}
               className="pointer-events-none absolute top-7 bottom-0 w-px bg-amber-400/90 z-15"
             />
           )}
 
-          {/* Preview Axis hover guide (separate from red playhead) */}
-          {hoverPreviewX !== null && (
+          {/* Preview Axis hover guide (clipped to lane viewport, separate from red playhead) */}
+          {hoverPreviewInViewport && hoverPreviewX !== null && (
             <div
               style={{ left: `${TRACK_HEADER_WIDTH_PX + hoverPreviewX}px` }}
               className="pointer-events-none absolute top-7 bottom-0 w-px border-l border-dashed border-[#28B8DD]/85 z-15"
             />
           )}
 
-          {/* Vertical playhead line across track lanes (z-15 stays above clips z-10 & behind sticky left-0 z-20 headers) */}
-          <div
-            style={{ left: `${TRACK_HEADER_WIDTH_PX + playheadX}px` }}
-            onPointerDown={startRulerScrub}
-            data-testid="playhead-drag-line"
-            title="Drag to scrub playhead"
-            className="absolute top-7 bottom-0 w-3 -ml-[5.5px] flex justify-center cursor-ew-resize z-15"
-          >
-            <div className="w-px h-full bg-rose-500 pointer-events-none" />
-          </div>
+          {/* Vertical playhead line across track lanes (clipped to lane viewport so it never overlaps sticky headers) */}
+          {playheadInViewport && (
+            <div
+              style={{ left: `${TRACK_HEADER_WIDTH_PX + playheadX}px` }}
+              onPointerDown={startRulerScrub}
+              data-testid="playhead-drag-line"
+              title="Drag to scrub playhead"
+              className="absolute top-7 bottom-0 w-3 -ml-[5.5px] flex justify-center cursor-ew-resize z-15"
+            >
+              <div className="w-px h-full bg-rose-500 pointer-events-none" />
+            </div>
+          )}
         </div>
       </div>
 

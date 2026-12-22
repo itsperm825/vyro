@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { pixelsToTicks, TICKS_PER_SECOND, ticksToPixels } from "./timebase";
 import {
   computeCursorCenteredZoom,
+  computeEdgeAutoScrollDelta,
   computeFitTimelinePps,
   computeTickStepSeconds,
+  computeTimelinePointerTicks,
   formatPpsLabel,
   formatRulerLabel,
   MAX_TIMELINE_PPS,
@@ -149,5 +151,58 @@ describe("timelineZoom (extended range, fit, ruler & cursor-centered zoom)", () 
     });
     expect(clampedMax.nextPps).toBe(MAX_TIMELINE_PPS);
     expect(clampedMax.nextScrollLeft).toBeGreaterThanOrEqual(0);
+  });
+
+  it("maps pointer coordinates accurately and clamps to time zero across scroll offsets", () => {
+    // Scrolled 400px right, pointer at exact sticky header right edge -> 400px = 10s at 40px/s
+    expect(
+      computeTimelinePointerTicks({
+        clientX: 160,
+        containerLeft: 0,
+        scrollLeft: 400,
+        headerWidthPx: 160,
+        pixelsPerSecond: 40,
+      })
+    ).toBe(10 * TICKS_PER_SECOND);
+
+    // At scrollLeft 0, dragging inside sticky header clamps strictly to 0
+    expect(
+      computeTimelinePointerTicks({
+        clientX: 20,
+        containerLeft: 0,
+        scrollLeft: 0,
+        headerWidthPx: 160,
+        pixelsPerSecond: 40,
+      })
+    ).toBe(0);
+  });
+
+  it("triggers left/right edge auto-scroll during playhead drag and stops inside viewport", () => {
+    expect(
+      computeEdgeAutoScrollDelta({
+        clientX: 150, // inside sticky header
+        containerLeft: 0,
+        containerRight: 1000,
+        headerWidthPx: 160,
+      })
+    ).toBeLessThan(0);
+
+    expect(
+      computeEdgeAutoScrollDelta({
+        clientX: 995, // near right viewport edge
+        containerLeft: 0,
+        containerRight: 1000,
+        headerWidthPx: 160,
+      })
+    ).toBeGreaterThan(0);
+
+    expect(
+      computeEdgeAutoScrollDelta({
+        clientX: 500, // center of lane
+        containerLeft: 0,
+        containerRight: 1000,
+        headerWidthPx: 160,
+      })
+    ).toBe(0);
   });
 });

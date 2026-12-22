@@ -2233,8 +2233,8 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       timelineNotice: {
         kind: "info",
         message: !s.mainTrackMagnet
-          ? "Main Track Magnet enabled (new deletes on Main Track close gaps)."
-          : "Main Track Magnet disabled (intentional gaps allowed).",
+          ? "Timeline Magnet enabled (edits close gaps on the edited track)."
+          : "Timeline Magnet disabled (intentional gaps allowed).",
       },
     })),
 
@@ -2600,34 +2600,11 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const state = get();
     if (state.selectedClipIds.length === 0) return;
 
-    // When Main Track Magnet is ON, deleting clips on the Main Track (v1) closes gaps
-    // on v1 only without shifting independent audio or overlay tracks.
-    const mainTrack =
-      state.tracks.find((t) => t.id === "v1") ??
-      state.tracks.find((t) => t.kind === "video");
-    const shouldMagnet =
-      state.mainTrackMagnet &&
-      Boolean(mainTrack) &&
-      state.clips.some(
-        (c) =>
-          state.selectedClipIds.includes(c.id) && c.trackId === mainTrack?.id
-      );
-
-    let nextClips: TimelineClip[];
-    if (shouldMagnet && mainTrack) {
-      const mainSelected = state.selectedClipIds.filter((id) =>
-        state.clips.some((c) => c.id === id && c.trackId === mainTrack.id)
-      );
-      const otherSelected = state.selectedClipIds.filter(
-        (id) => !mainSelected.includes(id)
-      );
-      nextClips = rippleDeleteClips(state.clips, state.tracks, mainSelected);
-      if (otherSelected.length > 0) {
-        nextClips = deleteClips(nextClips, state.tracks, otherSelected);
-      }
-    } else {
-      nextClips = deleteClips(state.clips, state.tracks, state.selectedClipIds);
-    }
+    // When Timeline Magnet is ON, deleting clips closes gaps on each deleted clip's
+    // own track (video, image, or audio) without shifting unrelated tracks.
+    const nextClips = state.mainTrackMagnet
+      ? rippleDeleteClips(state.clips, state.tracks, state.selectedClipIds)
+      : deleteClips(state.clips, state.tracks, state.selectedClipIds);
 
     if (nextClips.length === state.clips.length) return;
 
@@ -2766,6 +2743,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const before = makeSnapshot(state);
     let nextClips = state.clips;
     for (const c of unlocked) {
+      const oldStart = c.startTicks;
       const res = trimClipStart(nextClips, state.tracks, c.id, targetTicks, state.fps, {
         enabled: false,
         thresholdTicks: 0,
@@ -2773,6 +2751,25 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
         markers: [],
       });
       nextClips = res.clips;
+      if (state.mainTrackMagnet) {
+        const updated = nextClips.find((x) => x.id === c.id);
+        const shift = updated ? updated.startTicks - oldStart : 0;
+        if (shift > 0) {
+          const blockedByLock = nextClips.some(
+            (x) =>
+              x.trackId === c.trackId &&
+              x.startTicks >= oldStart &&
+              isClipEffectivelyLocked(x, state.tracks)
+          );
+          if (!blockedByLock) {
+            nextClips = nextClips.map((x) =>
+              x.trackId === c.trackId && x.startTicks >= oldStart
+                ? { ...x, startTicks: Math.max(0, x.startTicks - shift) }
+                : x
+            );
+          }
+        }
+      }
     }
     set({
       clips: nextClips,
@@ -2810,6 +2807,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const before = makeSnapshot(state);
     let nextClips = state.clips;
     for (const c of unlocked) {
+      const oldEnd = c.startTicks + c.durationTicks;
       const res = trimClipEnd(nextClips, state.tracks, c.id, targetTicks, state.fps, {
         enabled: false,
         thresholdTicks: 0,
@@ -2817,6 +2815,26 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
         markers: [],
       });
       nextClips = res.clips;
+      if (state.mainTrackMagnet) {
+        const updated = nextClips.find((x) => x.id === c.id);
+        const newEnd = updated ? updated.startTicks + updated.durationTicks : oldEnd;
+        const shift = oldEnd - newEnd;
+        if (shift > 0) {
+          const blockedByLock = nextClips.some(
+            (x) =>
+              x.trackId === c.trackId &&
+              x.startTicks >= oldEnd &&
+              isClipEffectivelyLocked(x, state.tracks)
+          );
+          if (!blockedByLock) {
+            nextClips = nextClips.map((x) =>
+              x.trackId === c.trackId && x.startTicks >= oldEnd
+                ? { ...x, startTicks: Math.max(0, x.startTicks - shift) }
+                : x
+            );
+          }
+        }
+      }
     }
     set({
       clips: nextClips,

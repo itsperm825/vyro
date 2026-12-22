@@ -141,3 +141,53 @@ export function computeCursorCenteredZoom(
     anchorTicks,
   };
 }
+
+/**
+ * Single authoritative pointer -> canonical tick transformation shared by
+ * ruler scrubbing, playhead dragging, and click-to-seek.
+ * Always clamps to non-negative timeline coordinates.
+ */
+export function computeTimelinePointerTicks(params: {
+  clientX: number;
+  containerLeft: number;
+  scrollLeft: number;
+  headerWidthPx: number;
+  pixelsPerSecond: number;
+}): number {
+  const { clientX, containerLeft, scrollLeft, headerWidthPx, pixelsPerSecond } =
+    params;
+  const laneX = Math.max(0, clientX - containerLeft + scrollLeft - headerWidthPx);
+  return Math.max(0, pixelsToTicks(laneX, pixelsPerSecond));
+}
+
+/**
+ * Returns horizontal scroll delta (px per animation frame) while dragging the playhead
+ * near the left (sticky header boundary) or right viewport edges.
+ */
+export function computeEdgeAutoScrollDelta(params: {
+  clientX: number;
+  containerLeft: number;
+  containerRight: number;
+  headerWidthPx: number;
+  edgeZonePx?: number;
+  maxSpeedPx?: number;
+}): number {
+  const {
+    clientX,
+    containerLeft,
+    containerRight,
+    headerWidthPx,
+    edgeZonePx = 28,
+    maxSpeedPx = 24,
+  } = params;
+  const laneLeftEdge = containerLeft + headerWidthPx;
+  if (clientX < laneLeftEdge + edgeZonePx) {
+    const depth = Math.min(1, (laneLeftEdge + edgeZonePx - clientX) / (edgeZonePx * 2));
+    return -Math.max(2, Math.round(depth * maxSpeedPx));
+  }
+  if (clientX > containerRight - edgeZonePx) {
+    const depth = Math.min(1, (clientX - (containerRight - edgeZonePx)) / (edgeZonePx * 2));
+    return Math.max(2, Math.round(depth * maxSpeedPx));
+  }
+  return 0;
+}

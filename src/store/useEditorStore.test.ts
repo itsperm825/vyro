@@ -646,4 +646,64 @@ describe("useEditorStore", () => {
     expect(useEditorStore.getState().playheadTicks).toBe(realPlayhead);
     expect(useEditorStore.getState().hoverPreviewTicks).toBe(4 * TICKS_PER_SECOND);
   });
+
+  it("applies Timeline Magnet on V2 and A1 (delete + trim) and rejects locked linked moves atomically", () => {
+    useEditorStore.setState({
+      tracks: [
+        { id: "v2", name: "V2", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "v1", name: "V1", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "a1", name: "A1", kind: "audio", muted: false, solo: false, locked: false, visible: true },
+      ],
+      clips: [],
+      markers: [],
+      selectedClipIds: [],
+      historyPast: [],
+      historyFuture: [],
+      mainTrackMagnet: true,
+      linkageEnabled: true,
+      snappingEnabled: false,
+      playheadTicks: 0,
+    });
+
+    const s = useEditorStore.getState();
+    s.addImportedAssets([SAMPLE_VIDEO, SAMPLE_AUDIO]);
+    // Place two clips on V2: [0..10s] and [10..20s], and two audio clips on A1: [0..10s] and [10..20s]
+    s.placeAssetOnTimeline("vid1", { trackId: "v2", startTicks: 0 });
+    s.placeAssetOnTimeline("vid1", { trackId: "v2", startTicks: 10 * TICKS_PER_SECOND });
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 0 });
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 10 * TICKS_PER_SECOND });
+
+    const [v2a, v2b, a1a, a1b] = useEditorStore.getState().clips;
+
+    // Delete first clip on V2 with Magnet ON -> V2 second clip shifts to 0s; A1 is untouched
+    useEditorStore.getState().selectClip(v2a.id, false);
+    useEditorStore.getState().deleteSelectedClips();
+    expect(useEditorStore.getState().clips.find((c) => c.id === v2b.id)?.startTicks).toBe(0);
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1a.id)?.startTicks).toBe(0);
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1b.id)?.startTicks).toBe(
+      10 * TICKS_PER_SECOND
+    );
+
+    // Trim Right on first clip on A1 at 5s with Magnet ON -> A1 second clip shifts left by 5s (to 5s)
+    useEditorStore.getState().selectClip(a1a.id, false);
+    useEditorStore.getState().setPlayheadTicks(5 * TICKS_PER_SECOND);
+    useEditorStore.getState().trimRightToPlayhead();
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1b.id)?.startTicks).toBe(
+      5 * TICKS_PER_SECOND
+    );
+
+    // Link v2b and a1b, lock a1b -> moving v2b is rejected atomically (neither moves!)
+    useEditorStore.getState().selectClip(v2b.id, false);
+    useEditorStore.getState().selectClip(a1b.id, true);
+    useEditorStore.getState().linkSelectedClips();
+    useEditorStore.getState().selectClip(a1b.id, false);
+    useEditorStore.getState().toggleLockSelectedClips();
+
+    useEditorStore.getState().selectClip(v2b.id, false);
+    useEditorStore.getState().moveSelectedClips(2 * TICKS_PER_SECOND);
+    expect(useEditorStore.getState().clips.find((c) => c.id === v2b.id)?.startTicks).toBe(0);
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1b.id)?.startTicks).toBe(
+      5 * TICKS_PER_SECOND
+    );
+  });
 });

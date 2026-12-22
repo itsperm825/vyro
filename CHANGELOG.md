@@ -3,6 +3,13 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Fixed
+- **Critical Timeline Interaction & Magnetic Editing Bug Fix** (baseline `8eaeb10`):
+  - Playhead drag now uses authoritative `computeTimelinePointerTicks` + `computeEdgeAutoScrollDelta` (`src/lib/timelineZoom.ts`): dragging near/into the sticky track header auto-scrolls smoothly back to `00:00:00:00`, right-edge drag auto-scrolls forward, and auto-scroll cleans up on `pointerup`, `pointercancel`, `window` `blur`, and unmount.
+  - Playhead, snap guide, and Preview Axis lines are now clipped strictly to the lane viewport (`playheadX >= viewport.left && playheadX <= viewport.left + laneViewportWidth`), preventing any visual overlap with the sticky track header or toolbar.
+  - Extended **Timeline Magnet** (renamed tooltip from *Main Track Magnet*) to close gaps on **all eligible video, image, and audio tracks** on delete, Trim Left (`Q`), and Trim Right (`W`), respecting locks and leaving unrelated tracks untouched.
+  - Reorganized timeline toolbar into one horizontal flex row with two groups: **Left** (`Undo`, `Redo`, `Split`, `Trim Left`, `Trim Right`, `Duplicate`, `Delete`, `Ripple Del`, `Lock`, `Link`/`Unlink`, `Marker`, `+V`, `+A`) and **Right** (`ml-auto`: `Timeline Magnet`, `Auto Snapping`, `Linkage`, `Preview Axis`, `Follow`, `Fit`, `Zoom Out`, slider, `Zoom In`).
+
 ### Added
 - **Advanced Timeline Interaction, Main Track & Editing Toolbar**:
   - Draggable playhead from both diamond head and full vertical line with transparent `12 px` hit area, `cursor-ew-resize`, reliable pointer capture (`pointerup`/`pointercancel` cleanup), and click-to-seek on empty lanes.
