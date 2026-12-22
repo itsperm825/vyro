@@ -3,6 +3,13 @@
 All notable changes to **VYRO** (*Create Without Limits.*) are documented here.
 The project uses semantic versioning in pre-release state while the editing foundation is under active development.
 
+### Added
+- **Advanced Timeline Interaction, Main Track & Editing Toolbar**:
+  - Draggable playhead from both diamond head and full vertical line with transparent `12 px` hit area, `cursor-ew-resize`, reliable pointer capture (`pointerup`/`pointercancel` cleanup), and click-to-seek on empty lanes.
+  - Main Track (`v1`) empty-state placeholder (accepts dropped video/image, disappears once populated) and `Cover` action beside `V1` connected directly to authoritative `coverSettings` in Export Workspace.
+  - Toolbar upgrades with monochrome `Split` (`Ctrl+B`), `Trim Left` (`Q`), `Trim Right` (`W`), inline double-click marker rename (undoable), explicit `Link`/`Unlink`, and **two distinct custom SVG icons** for **Main Track Magnet** (`P`, two clip blocks + inward arrows) and **Auto Snapping** (`N`, two clip blocks + vertical alignment guide), plus **Linkage** (`` ` ``/`~`), **Preview Axis** (`S`, dashed cyan hover line synced with Program Monitor without moving the real playhead), and zoom-independent snapping threshold.
+  - Recorded deferred tools (Voiceover recording, Crop, Mirror, Rotate, AI Edit, Enhance Quality, Auto Adjust, Remove Background) in `MASTER-FEATURE-CHECKLIST.md` without fake buttons.
+
 ### Fixed
 - **Export Preview Performance & File Size Formatting Correction**:
   - Root cause of Export preview stuttering: `ExportModal` called `setPreviewTicks` every rAF frame and slammed `v.currentTime` back into `<video>` when drift exceeded `0.12s`, while high-frequency `export:progress` events re-rendered the entire modal and preview competed with FFmpeg QSV encoding.

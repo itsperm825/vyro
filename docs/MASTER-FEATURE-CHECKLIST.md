@@ -97,6 +97,8 @@ All project-wide operations must respect locked clips/tracks, support Undo/Redo,
 - [x] Active timeline independent export *(Phase 1F — pending user acceptance)*
 - [x] Extended multi-hour timeline zoom (`0.05–400 px/s`), logarithmic zoom slider, Fit Timeline button, dynamic ruler ticks (`1s`–`2h`), fractional `pixels_per_second` persistence
 - [x] Full-brightness normal & locked video thumbnails (`opacity-100`), cyan selection border (`#28B8DD`), and hidden video track dimming (`opacity-35`) while preserving diagonal lock hatch + lock icon
+- [x] Draggable playhead (12 px hit strip + pointer capture), Main Track (`v1`) empty placeholder + `Cover` trigger, `Trim Left` (`Q`) / `Trim Right` (`W`), inline Marker rename, Main Track Magnet (`P`) + Auto Snapping (`N`) with distinct custom SVG icons, explicit Linkage (`~`), and Preview Axis (`S`)
+- [ ] **Deferred Toolbar Tools (Phase 2–3+)**: Voiceover real microphone recording, Crop, Mirror, Rotate, AI Edit, Enhance Quality, Auto Adjust, Remove Background *(not exposed as enabled buttons until engines are ready)*
 
 ---
 

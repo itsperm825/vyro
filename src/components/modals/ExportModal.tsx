@@ -476,6 +476,8 @@ export function ExportModal() {
   const activeTimelineId = useEditorStore((s) => s.activeTimelineId);
   const coverSettings = useEditorStore((s) => s.coverSettings);
   const setCoverSettings = useEditorStore((s) => s.setCoverSettings);
+  const exportCoverRequested = useEditorStore((s) => s.exportCoverRequested);
+  const clearCoverEditorRequest = useEditorStore((s) => s.clearCoverEditorRequest);
   const setActiveBackgroundJobs = useEditorStore((s) => s.setActiveBackgroundJobs);
   const setActiveExportBanner = useEditorStore((s) => s.setActiveExportBanner);
   const requestReturnHome = useEditorStore((s) => s.requestReturnHome);
@@ -570,8 +572,12 @@ export function ExportModal() {
       setExportedPreviewPath(null);
       setBackgrounded(false);
       setCoverStatus(null);
+      if (exportCoverRequested) {
+        setEditCoverOpen(true);
+        clearCoverEditorRequest();
+      }
     }
-  }, [activeModal, defaultBase, fps, exporting]);
+  }, [activeModal, defaultBase, fps, exporting, exportCoverRequested, clearCoverEditorRequest]);
 
   if (activeModal !== "export" || backgrounded) return null;
 

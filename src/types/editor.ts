@@ -151,6 +151,8 @@ export interface TimelineClip {
   isVfr: boolean;
   /** Editor-only lock: rejects edit operations without affecting playback. */
   locked?: boolean;
+  /** Optional explicit clip linkage group ID (persisted with project). */
+  linkGroupId?: string | null;
   /** Non-destructive visibility/playback toggle (default true). */
   enabled?: boolean;
   /** Clip-level audio mute toggle (default false). */

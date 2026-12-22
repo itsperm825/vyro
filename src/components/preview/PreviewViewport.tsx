@@ -62,6 +62,8 @@ export function PreviewViewport() {
   const lowMemoryMode = useEditorStore((s) => s.lowMemoryMode);
   const previewResolution = useEditorStore((s) => s.previewResolution);
   const playheadTicks = useEditorStore((s) => s.playheadTicks);
+  const hoverPreviewTicks = useEditorStore((s) => s.hoverPreviewTicks);
+  const previewAxisEnabled = useEditorStore((s) => s.previewAxisEnabled);
   const setPlayheadTicks = useEditorStore((s) => s.setPlayheadTicks);
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
@@ -635,9 +637,15 @@ export function PreviewViewport() {
     if (isPlaying) return;
     seekGenRef.current += 1;
     setDecoderError(null);
-    renderFrameAt(playheadTicks, false, seekGenRef.current);
+    const displayTicks =
+      !isPlaying && previewAxisEnabled && hoverPreviewTicks !== null
+        ? hoverPreviewTicks
+        : playheadTicks;
+    renderFrameAt(displayTicks, false, seekGenRef.current);
   }, [
     playheadTicks,
+    hoverPreviewTicks,
+    previewAxisEnabled,
     clips,
     tracks,
     mediaAssets,

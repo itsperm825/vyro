@@ -384,6 +384,11 @@ export interface EditorState {
   previewResolution: PreviewResolution;
   playbackTelemetry: PlaybackTelemetry | null;
   snappingEnabled: boolean;
+  mainTrackMagnet: boolean;
+  linkageEnabled: boolean;
+  previewAxisEnabled: boolean;
+  hoverPreviewTicks: number | null;
+  exportCoverRequested: boolean;
   autoScrollPlayhead: boolean;
   snapGuideTicks: number | null;
   tracks: Track[];
@@ -514,6 +519,12 @@ export interface EditorState {
   setPlaybackTelemetry: (telemetry: PlaybackTelemetry | null) => void;
   setPixelsPerSecond: (pps: number) => void;
   toggleSnapping: () => void;
+  toggleMainTrackMagnet: () => void;
+  toggleLinkage: () => void;
+  togglePreviewAxis: () => void;
+  setHoverPreviewTicks: (ticks: number | null) => void;
+  openCoverEditor: () => void;
+  clearCoverEditorRequest: () => void;
   toggleAutoScrollPlayhead: () => void;
   setSnapGuideTicks: (ticks: number | null) => void;
   selectTrack: (trackId: string) => void;
@@ -555,7 +566,12 @@ export interface EditorState {
   rippleDeleteSelectedClips: () => void;
   duplicateSelectedClips: () => void;
   addMarkerAtPlayhead: (label?: string) => void;
+  renameMarker: (markerId: string, label: string) => void;
   removeMarker: (markerId: string) => void;
+  trimLeftToPlayhead: () => void;
+  trimRightToPlayhead: () => void;
+  linkSelectedClips: () => void;
+  unlinkSelectedClips: () => void;
   undo: () => void;
   redo: () => void;
 
@@ -670,6 +686,11 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   previewResolution: "half",
   playbackTelemetry: null,
   snappingEnabled: true,
+  mainTrackMagnet: false,
+  linkageEnabled: true,
+  previewAxisEnabled: false,
+  hoverPreviewTicks: null,
+  exportCoverRequested: false,
   autoScrollPlayhead: true,
   snapGuideTicks: null,
   tracks: INITIAL_TRACKS,
@@ -2206,6 +2227,38 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       snapGuideTicks: null,
     })),
 
+  toggleMainTrackMagnet: () =>
+    set((s) => ({
+      mainTrackMagnet: !s.mainTrackMagnet,
+      timelineNotice: {
+        kind: "info",
+        message: !s.mainTrackMagnet
+          ? "Main Track Magnet enabled (new deletes on Main Track close gaps)."
+          : "Main Track Magnet disabled (intentional gaps allowed).",
+      },
+    })),
+
+  toggleLinkage: () =>
+    set((s) => ({
+      linkageEnabled: !s.linkageEnabled,
+    })),
+
+  togglePreviewAxis: () =>
+    set((s) => ({
+      previewAxisEnabled: !s.previewAxisEnabled,
+      hoverPreviewTicks: null,
+    })),
+
+  setHoverPreviewTicks: (ticks) => set({ hoverPreviewTicks: ticks }),
+
+  openCoverEditor: () =>
+    set({
+      exportCoverRequested: true,
+      activeModal: "export",
+    }),
+
+  clearCoverEditorRequest: () => set({ exportCoverRequested: false }),
+
   toggleAutoScrollPlayhead: () =>
     set((s) => ({
       autoScrollPlayhead: !s.autoScrollPlayhead,
@@ -2363,11 +2416,39 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       options?.baseSnapshot?.selectedClipIds ?? state.selectedClipIds;
     if (ids.length === 0) return;
 
+    // Expand move target to explicit linked partners when Linkage is enabled
+    let effectiveIds = ids;
+    if (state.linkageEnabled) {
+      const groupIds = new Set(
+        baseClips
+          .filter((c) => ids.includes(c.id) && c.linkGroupId)
+          .map((c) => c.linkGroupId as string)
+      );
+      if (groupIds.size > 0) {
+        const linked = baseClips.filter(
+          (c) => c.linkGroupId && groupIds.has(c.linkGroupId)
+        );
+        const anyLinkedLocked = linked.some((c) =>
+          isClipEffectivelyLocked(c, state.tracks)
+        );
+        if (anyLinkedLocked) {
+          set({
+            timelineNotice: {
+              kind: "warning",
+              message: "Cannot move linked clips: one or more linked clips/tracks are locked.",
+            },
+          });
+          return;
+        }
+        effectiveIds = Array.from(new Set([...ids, ...linked.map((c) => c.id)]));
+      }
+    }
+
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(10, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
-    const moved = moveClips(baseClips, state.tracks, ids, deltaTicks, state.fps, {
+    const moved = moveClips(baseClips, state.tracks, effectiveIds, deltaTicks, state.fps, {
       targetTrackId: options?.targetTrackId,
       snap: {
         enabled: state.snappingEnabled,
@@ -2401,7 +2482,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const state = get();
     const baseClips = options?.baseSnapshot?.clips ?? state.clips;
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(10, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
     const trimmed = trimClipStart(
@@ -2445,7 +2526,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const state = get();
     const baseClips = options?.baseSnapshot?.clips ?? state.clips;
     const snapThresholdTicks = Math.round(
-      (10 / Math.max(10, state.pixelsPerSecond)) * TICKS_PER_SECOND
+      (10 / Math.max(0.05, state.pixelsPerSecond)) * TICKS_PER_SECOND
     );
 
     const trimmed = trimClipEnd(
@@ -2518,7 +2599,36 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   deleteSelectedClips: () => {
     const state = get();
     if (state.selectedClipIds.length === 0) return;
-    const nextClips = deleteClips(state.clips, state.tracks, state.selectedClipIds);
+
+    // When Main Track Magnet is ON, deleting clips on the Main Track (v1) closes gaps
+    // on v1 only without shifting independent audio or overlay tracks.
+    const mainTrack =
+      state.tracks.find((t) => t.id === "v1") ??
+      state.tracks.find((t) => t.kind === "video");
+    const shouldMagnet =
+      state.mainTrackMagnet &&
+      Boolean(mainTrack) &&
+      state.clips.some(
+        (c) =>
+          state.selectedClipIds.includes(c.id) && c.trackId === mainTrack?.id
+      );
+
+    let nextClips: TimelineClip[];
+    if (shouldMagnet && mainTrack) {
+      const mainSelected = state.selectedClipIds.filter((id) =>
+        state.clips.some((c) => c.id === id && c.trackId === mainTrack.id)
+      );
+      const otherSelected = state.selectedClipIds.filter(
+        (id) => !mainSelected.includes(id)
+      );
+      nextClips = rippleDeleteClips(state.clips, state.tracks, mainSelected);
+      if (otherSelected.length > 0) {
+        nextClips = deleteClips(nextClips, state.tracks, otherSelected);
+      }
+    } else {
+      nextClips = deleteClips(state.clips, state.tracks, state.selectedClipIds);
+    }
+
     if (nextClips.length === state.clips.length) return;
 
     const before = makeSnapshot(state);
@@ -2600,6 +2710,23 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     });
   },
 
+  renameMarker: (markerId, label) => {
+    const state = get();
+    const clean = label.trim();
+    if (!clean) return;
+    const existing = state.markers.find((m) => m.id === markerId);
+    if (!existing || existing.label === clean) return;
+    const before = makeSnapshot(state);
+    set({
+      markers: state.markers.map((m) =>
+        m.id === markerId ? { ...m, label: clean } : m
+      ),
+      historyPast: pushHistory(state.historyPast, before),
+      historyFuture: [],
+      hasUnsavedChanges: true,
+    });
+  },
+
   removeMarker: (markerId) => {
     const state = get();
     if (!state.markers.some((m) => m.id === markerId)) return;
@@ -2609,6 +2736,159 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       historyPast: pushHistory(state.historyPast, before),
       historyFuture: [],
       hasUnsavedChanges: true,
+    });
+  },
+
+  trimLeftToPlayhead: () => {
+    const state = get();
+    const targetTicks = snapTicksToFrame(state.playheadTicks, state.fps);
+    const candidates = state.clips.filter(
+      (c) =>
+        targetTicks > c.startTicks &&
+        targetTicks < c.startTicks + c.durationTicks &&
+        (state.selectedClipIds.length === 0 ||
+          state.selectedClipIds.includes(c.id))
+    );
+    if (candidates.length === 0) return;
+    const unlocked = candidates.filter(
+      (c) => !isClipEffectivelyLocked(c, state.tracks)
+    );
+    if (unlocked.length === 0) {
+      set({
+        timelineNotice: {
+          kind: "warning",
+          message: "Cannot trim left: target clip or track is locked.",
+        },
+      });
+      return;
+    }
+
+    const before = makeSnapshot(state);
+    let nextClips = state.clips;
+    for (const c of unlocked) {
+      const res = trimClipStart(nextClips, state.tracks, c.id, targetTicks, state.fps, {
+        enabled: false,
+        thresholdTicks: 0,
+        playheadTicks: targetTicks,
+        markers: [],
+      });
+      nextClips = res.clips;
+    }
+    set({
+      clips: nextClips,
+      durationTicks: computeNextDuration(nextClips),
+      historyPast: pushHistory(state.historyPast, before),
+      historyFuture: [],
+      hasUnsavedChanges: true,
+    });
+  },
+
+  trimRightToPlayhead: () => {
+    const state = get();
+    const targetTicks = snapTicksToFrame(state.playheadTicks, state.fps);
+    const candidates = state.clips.filter(
+      (c) =>
+        targetTicks > c.startTicks &&
+        targetTicks < c.startTicks + c.durationTicks &&
+        (state.selectedClipIds.length === 0 ||
+          state.selectedClipIds.includes(c.id))
+    );
+    if (candidates.length === 0) return;
+    const unlocked = candidates.filter(
+      (c) => !isClipEffectivelyLocked(c, state.tracks)
+    );
+    if (unlocked.length === 0) {
+      set({
+        timelineNotice: {
+          kind: "warning",
+          message: "Cannot trim right: target clip or track is locked.",
+        },
+      });
+      return;
+    }
+
+    const before = makeSnapshot(state);
+    let nextClips = state.clips;
+    for (const c of unlocked) {
+      const res = trimClipEnd(nextClips, state.tracks, c.id, targetTicks, state.fps, {
+        enabled: false,
+        thresholdTicks: 0,
+        playheadTicks: targetTicks,
+        markers: [],
+      });
+      nextClips = res.clips;
+    }
+    set({
+      clips: nextClips,
+      durationTicks: computeNextDuration(nextClips),
+      historyPast: pushHistory(state.historyPast, before),
+      historyFuture: [],
+      hasUnsavedChanges: true,
+    });
+  },
+
+  linkSelectedClips: () => {
+    const state = get();
+    if (state.selectedClipIds.length < 2) return;
+    const selected = state.clips.filter((c) =>
+      state.selectedClipIds.includes(c.id)
+    );
+    if (selected.some((c) => isClipEffectivelyLocked(c, state.tracks))) {
+      set({
+        timelineNotice: {
+          kind: "warning",
+          message: "Cannot link clips: one or more selected clips/tracks are locked.",
+        },
+      });
+      return;
+    }
+    const groupId = `lnk_${Date.now().toString(36)}`;
+    const before = makeSnapshot(state);
+    set({
+      clips: state.clips.map((c) =>
+        state.selectedClipIds.includes(c.id)
+          ? { ...c, linkGroupId: groupId }
+          : c
+      ),
+      historyPast: pushHistory(state.historyPast, before),
+      historyFuture: [],
+      hasUnsavedChanges: true,
+      timelineNotice: {
+        kind: "info",
+        message: `Linked ${selected.length} clips together.`,
+      },
+    });
+  },
+
+  unlinkSelectedClips: () => {
+    const state = get();
+    const linkedSelected = state.clips.filter(
+      (c) => state.selectedClipIds.includes(c.id) && c.linkGroupId
+    );
+    if (linkedSelected.length === 0) return;
+    if (linkedSelected.some((c) => isClipEffectivelyLocked(c, state.tracks))) {
+      set({
+        timelineNotice: {
+          kind: "warning",
+          message: "Cannot unlink clips: one or more selected clips/tracks are locked.",
+        },
+      });
+      return;
+    }
+    const before = makeSnapshot(state);
+    set({
+      clips: state.clips.map((c) =>
+        state.selectedClipIds.includes(c.id)
+          ? { ...c, linkGroupId: null }
+          : c
+      ),
+      historyPast: pushHistory(state.historyPast, before),
+      historyFuture: [],
+      hasUnsavedChanges: true,
+      timelineNotice: {
+        kind: "info",
+        message: `Unlinked ${linkedSelected.length} clip(s).`,
+      },
     });
   },
 

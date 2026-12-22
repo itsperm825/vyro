@@ -543,4 +543,107 @@ describe("useEditorStore", () => {
       useEditorStore.getState().assetRegistry.customMusicCategories
     ).toContain("Lo-Fi");
   });
+
+  it("supports Main Track Magnet, explicit Linkage, Trim Left/Right, Marker rename, and Preview Axis", () => {
+    useEditorStore.setState({
+      tracks: [
+        { id: "v2", name: "V2", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "v1", name: "V1", kind: "video", muted: false, solo: false, locked: false, visible: true },
+        { id: "a1", name: "A1", kind: "audio", muted: false, solo: false, locked: false, visible: true },
+      ],
+      clips: [],
+      markers: [],
+      selectedClipIds: [],
+      historyPast: [],
+      historyFuture: [],
+      mainTrackMagnet: false,
+      linkageEnabled: true,
+      previewAxisEnabled: false,
+      hoverPreviewTicks: null,
+      snappingEnabled: false,
+      playheadTicks: 0,
+    });
+
+    const s = useEditorStore.getState();
+    s.addImportedAssets([SAMPLE_VIDEO, SAMPLE_AUDIO]);
+    // Place two clips on Main Track (v1): [0..10s] and [10..20s], plus an independent audio clip on a1 [10..18s]
+    s.placeAssetOnTimeline("vid1", { trackId: "v1", startTicks: 0 });
+    s.placeAssetOnTimeline("vid1", { trackId: "v1", startTicks: 10 * TICKS_PER_SECOND });
+    s.placeAssetOnTimeline("aud1", { trackId: "a1", startTicks: 10 * TICKS_PER_SECOND });
+
+    const [c1, c2, a1] = useEditorStore.getState().clips;
+
+    // 1. Main Track Magnet ON: deleting c1 closes gap on v1 ONLY (a1 stays at 10s!)
+    useEditorStore.getState().toggleMainTrackMagnet();
+    useEditorStore.getState().selectClip(c1.id);
+    useEditorStore.getState().deleteSelectedClips();
+    const afterMagDel = useEditorStore.getState().clips;
+    expect(afterMagDel.find((c) => c.id === c2.id)?.startTicks).toBe(0);
+    expect(afterMagDel.find((c) => c.id === a1.id)?.startTicks).toBe(10 * TICKS_PER_SECOND);
+    // Undo restores gap and deleted clip
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips.length).toBe(3);
+
+    // 2. Main Track Magnet OFF: deleting c1 preserves intentional gap (c2 stays at 10s)
+    useEditorStore.getState().toggleMainTrackMagnet();
+    useEditorStore.getState().selectClip(c1.id);
+    useEditorStore.getState().deleteSelectedClips();
+    expect(useEditorStore.getState().clips.find((c) => c.id === c2.id)?.startTicks).toBe(
+      10 * TICKS_PER_SECOND
+    );
+    useEditorStore.getState().undo();
+
+    // 3. Explicit Linkage: link c2 and a1 -> moving c2 moves a1 by exact same deltaTicks
+    useEditorStore.getState().selectClip(c2.id, false);
+    useEditorStore.getState().selectClip(a1.id, true);
+    useEditorStore.getState().linkSelectedClips();
+    expect(useEditorStore.getState().clips.find((c) => c.id === c2.id)?.linkGroupId).toBeTruthy();
+
+    useEditorStore.getState().selectClip(c2.id, false);
+    useEditorStore.getState().moveSelectedClips(2 * TICKS_PER_SECOND);
+    expect(useEditorStore.getState().clips.find((c) => c.id === c2.id)?.startTicks).toBe(
+      12 * TICKS_PER_SECOND
+    );
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1.id)?.startTicks).toBe(
+      12 * TICKS_PER_SECOND
+    );
+
+    // Linkage OFF moves c2 independently
+    useEditorStore.getState().toggleLinkage();
+    useEditorStore.getState().moveSelectedClips(1 * TICKS_PER_SECOND);
+    expect(useEditorStore.getState().clips.find((c) => c.id === c2.id)?.startTicks).toBe(
+      13 * TICKS_PER_SECOND
+    );
+    expect(useEditorStore.getState().clips.find((c) => c.id === a1.id)?.startTicks).toBe(
+      12 * TICKS_PER_SECOND
+    );
+
+    // 4. Trim Left (Q) and Trim Right (W)
+    useEditorStore.getState().selectClip(c1.id, false);
+    useEditorStore.getState().setPlayheadTicks(2 * TICKS_PER_SECOND);
+    useEditorStore.getState().trimLeftToPlayhead();
+    expect(useEditorStore.getState().clips.find((c) => c.id === c1.id)?.startTicks).toBe(
+      2 * TICKS_PER_SECOND
+    );
+    useEditorStore.getState().setPlayheadTicks(7 * TICKS_PER_SECOND);
+    useEditorStore.getState().trimRightToPlayhead();
+    expect(useEditorStore.getState().clips.find((c) => c.id === c1.id)?.durationTicks).toBe(
+      5 * TICKS_PER_SECOND
+    );
+
+    // 5. Marker rename + Undo/Redo
+    useEditorStore.getState().addMarkerAtPlayhead("Intro");
+    const mk = useEditorStore.getState().markers[0];
+    useEditorStore.getState().renameMarker(mk.id, "Hook Start");
+    expect(useEditorStore.getState().markers[0].label).toBe("Hook Start");
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().markers[0].label).toBe("Intro");
+
+    // 6. Preview Axis never mutates real playheadTicks
+    const realPlayhead = useEditorStore.getState().playheadTicks;
+    useEditorStore.getState().togglePreviewAxis();
+    useEditorStore.getState().setHoverPreviewTicks(4 * TICKS_PER_SECOND);
+    expect(useEditorStore.getState().playheadTicks).toBe(realPlayhead);
+    expect(useEditorStore.getState().hoverPreviewTicks).toBe(4 * TICKS_PER_SECOND);
+  });
 });

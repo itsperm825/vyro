@@ -4,12 +4,14 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   Info,
+  Link2,
   Lock,
-  Magnet,
   Maximize2,
   Plus,
   Redo2,
+  ScanLine,
   Scissors,
   Trash2,
   Undo2,
@@ -48,6 +50,49 @@ const TRACK_HEADER_WIDTH_PX = 160;
 const TRACK_ROW_HEIGHT_PX = 48;
 const RULER_HEIGHT_PX = 28;
 const VERTICAL_OVERSCAN_ROWS = 2;
+
+/** Distinct icon for Main Track Magnet: two clip blocks with inward-facing gap-closing arrows. */
+function MainTrackMagnetIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <rect x="1.5" y="3.5" width="3.5" height="9" rx="0.8" />
+      <rect x="11" y="3.5" width="3.5" height="9" rx="0.8" />
+      <path d="M5.5 8h1.8m-1.1-1.3L7.5 8l-1.3 1.3" />
+      <path d="M10.5 8H8.7m1.1-1.3L8.5 8l1.3 1.3" />
+    </svg>
+  );
+}
+
+/** Distinct icon for Auto Snapping: two clip blocks with a vertical alignment guide. */
+function AutoSnappingIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M8 1.5v13" strokeDasharray="2 1.8" />
+      <rect x="1.5" y="4" width="4.5" height="8" rx="0.8" />
+      <rect x="10" y="4" width="4.5" height="8" rx="0.8" />
+    </svg>
+  );
+}
+
+function TrimLeftIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M6 2.5v11" />
+      <path d="M13 4.5H8.5v7H13" />
+      <path d="M4 8H1.8m1.4-1.5L1.7 8l1.5 1.5" />
+    </svg>
+  );
+}
+
+function TrimRightIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M10 2.5v11" />
+      <path d="M3 4.5h4.5v7H3" />
+      <path d="M12 8h2.2m-1.4-1.5 1.5 1.5-1.5 1.5" />
+    </svg>
+  );
+}
 
 function AudioWaveformSvg({ clip }: { clip: TimelineClip }) {
   const peaks = clip.waveformPeaks;
@@ -127,7 +172,12 @@ export function TimelinePanel() {
 
   const markers = useEditorStore((s) => s.markers);
   const addMarkerAtPlayhead = useEditorStore((s) => s.addMarkerAtPlayhead);
+  const renameMarker = useEditorStore((s) => s.renameMarker);
   const removeMarker = useEditorStore((s) => s.removeMarker);
+  const trimLeftToPlayhead = useEditorStore((s) => s.trimLeftToPlayhead);
+  const trimRightToPlayhead = useEditorStore((s) => s.trimRightToPlayhead);
+  const linkSelectedClips = useEditorStore((s) => s.linkSelectedClips);
+  const unlinkSelectedClips = useEditorStore((s) => s.unlinkSelectedClips);
 
   const playheadTicks = useEditorStore((s) => s.playheadTicks);
   const isPlaying = useEditorStore((s) => s.isPlaying);
@@ -142,6 +192,15 @@ export function TimelinePanel() {
   const fitTimelineToView = useEditorStore((s) => s.fitTimelineToView);
   const snappingEnabled = useEditorStore((s) => s.snappingEnabled);
   const toggleSnapping = useEditorStore((s) => s.toggleSnapping);
+  const mainTrackMagnet = useEditorStore((s) => s.mainTrackMagnet);
+  const toggleMainTrackMagnet = useEditorStore((s) => s.toggleMainTrackMagnet);
+  const linkageEnabled = useEditorStore((s) => s.linkageEnabled);
+  const toggleLinkage = useEditorStore((s) => s.toggleLinkage);
+  const previewAxisEnabled = useEditorStore((s) => s.previewAxisEnabled);
+  const togglePreviewAxis = useEditorStore((s) => s.togglePreviewAxis);
+  const hoverPreviewTicks = useEditorStore((s) => s.hoverPreviewTicks);
+  const setHoverPreviewTicks = useEditorStore((s) => s.setHoverPreviewTicks);
+  const openCoverEditor = useEditorStore((s) => s.openCoverEditor);
   const snapGuideTicks = useEditorStore((s) => s.snapGuideTicks);
   const setSnapGuideTicks = useEditorStore((s) => s.setSnapGuideTicks);
   const fps = useEditorStore((s) => s.fps);
@@ -339,18 +398,64 @@ export function TimelinePanel() {
     return pixelsToTicks(laneX, pixelsPerSecond);
   };
 
-  const startRulerScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+  const startRulerScrub = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    const pointerId = e.pointerId;
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {}
     setPlayheadTicks(clientXToTicks(e.clientX));
-    const onMove = (ev: PointerEvent) =>
+    const onMove = (ev: PointerEvent) => {
       setPlayheadTicks(clientXToTicks(ev.clientX));
-    const onUp = () => {
+    };
+    const finish = () => {
+      try {
+        if (target.hasPointerCapture(pointerId)) {
+          target.releasePointerCapture(pointerId);
+        }
+      } catch {}
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
     };
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
   };
+
+  const [renamingMarkerId, setRenamingMarkerId] = useState<string | null>(null);
+  const [renameMarkerDraft, setRenameMarkerDraft] = useState("");
+  const hoverRafRef = useRef<number | null>(null);
+
+  const handleLanePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!previewAxisEnabled || isPlaying) return;
+    const clientX = e.clientX;
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      setHoverPreviewTicks(clientXToTicks(clientX));
+    });
+  };
+
+  const handleLanePointerLeave = () => {
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
+    if (hoverPreviewTicks !== null) setHoverPreviewTicks(null);
+  };
+
+  const mainTrackId =
+    tracks.find((t) => t.id === "v1")?.id ??
+    tracks.find((t) => t.kind === "video")?.id ??
+    null;
+  const hoverPreviewX =
+    previewAxisEnabled && hoverPreviewTicks !== null
+      ? ticksToPixels(hoverPreviewTicks, pixelsPerSecond)
+      : null;
 
   const captureSnapshot = (): TimelineSnapshot => {
     const s = useEditorStore.getState();
@@ -466,6 +571,7 @@ export function TimelinePanel() {
   };
 
   const selectedClips = clips.filter((c) => selectedClipIds.includes(c.id));
+  const anySelectedLinked = selectedClips.some((c) => Boolean(c.linkGroupId));
   const hasSelection = selectedClips.length > 0;
   const anySelectedUnlocked = selectedClips.some(
     (c) => !isClipEffectivelyLocked(c, tracks)
@@ -860,11 +966,31 @@ export function TimelinePanel() {
           <button
             type="button"
             onClick={() => splitAtPlayhead()}
-            title="Split clip at playhead (Ctrl+B or S)"
+            title="Split clip at playhead (Ctrl+B)"
             className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 cursor-pointer"
           >
-            <Scissors className="w-3.5 h-3.5 text-sky-400" />
+            <Scissors className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Split</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={trimLeftToPlayhead}
+            title="Trim Left to Playhead (Q)"
+            aria-label="Trim Left"
+            className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <TrimLeftIcon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={trimRightToPlayhead}
+            title="Trim Right to Playhead (W)"
+            aria-label="Trim Right"
+            className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 cursor-pointer"
+          >
+            <TrimRightIcon className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -922,27 +1048,96 @@ export function TimelinePanel() {
             )}
           </button>
 
+          {(selectedClipIds.length >= 2 || anySelectedLinked) && (
+            <button
+              type="button"
+              onClick={anySelectedLinked ? unlinkSelectedClips : linkSelectedClips}
+              title={
+                anySelectedLinked
+                  ? "Unlink selected clip(s)"
+                  : "Link selected clips together"
+              }
+              aria-label={anySelectedLinked ? "Unlink clips" : "Link clips"}
+              className={`p-1 rounded border transition-colors cursor-pointer ${
+                anySelectedLinked
+                  ? "bg-[#103447] border-[#28B8DD]/50 text-[#28B8DD]"
+                  : "bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-200"
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => addMarkerAtPlayhead()}
             title="Add timeline marker at playhead (M)"
-            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-300 cursor-pointer"
+            aria-label="Add Marker"
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 cursor-pointer"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="h-4 w-px bg-zinc-800 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={toggleMainTrackMagnet}
+            title="Main Track Magnet: auto-close gaps on Main Track when deleting (P)"
+            aria-label="Main Track Magnet"
+            aria-pressed={mainTrackMagnet}
+            className={`p-1 rounded border transition-colors cursor-pointer ${
+              mainTrackMagnet
+                ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <MainTrackMagnetIcon className="w-3.5 h-3.5" />
           </button>
 
           <button
             type="button"
             onClick={toggleSnapping}
-            title="Toggle magnetic snapping (N)"
-            className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] border transition-colors cursor-pointer ${
+            title="Auto Snapping: align clips to edges, markers, and playhead (N)"
+            aria-label="Auto Snapping"
+            aria-pressed={snappingEnabled}
+            className={`p-1 rounded border transition-colors cursor-pointer ${
               snappingEnabled
-                ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
-                : "bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300"
+                ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <Magnet className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Snap</span>
+            <AutoSnappingIcon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleLinkage}
+            title="Linkage: move explicitly linked clips together (~)"
+            aria-label="Linkage"
+            aria-pressed={linkageEnabled}
+            className={`p-1 rounded border transition-colors cursor-pointer ${
+              linkageEnabled
+                ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePreviewAxis}
+            title="Preview Axis: hover-preview timeline without moving playhead (S)"
+            aria-label="Preview Axis"
+            aria-pressed={previewAxisEnabled}
+            className={`p-1 rounded border transition-colors cursor-pointer ${
+              previewAxisEnabled
+                ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <ScanLine className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -951,8 +1146,8 @@ export function TimelinePanel() {
             title="Auto-scroll timeline to follow playhead during playback"
             className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] border transition-colors cursor-pointer ${
               autoScrollPlayhead
-                ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
-                : "bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300"
+                ? "bg-[#103447] border-[#28B8DD]/60 text-[#28B8DD]"
+                : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
             }`}
           >
             <span className="text-[10px] font-medium">Follow</span>
@@ -1121,7 +1316,35 @@ export function TimelinePanel() {
 
               {markers.map((m) => {
                 const mx = ticksToPixels(m.ticks, pixelsPerSecond);
-                return (
+                return renamingMarkerId === m.id ? (
+                  <input
+                    key={m.id}
+                    type="text"
+                    autoFocus
+                    value={renameMarkerDraft}
+                    style={{ left: `${mx}px` }}
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onChange={(e) => setRenameMarkerDraft(e.target.value)}
+                    onBlur={() => {
+                      if (renameMarkerDraft.trim()) {
+                        renameMarker(m.id, renameMarkerDraft.trim());
+                      }
+                      setRenamingMarkerId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        if (renameMarkerDraft.trim()) {
+                          renameMarker(m.id, renameMarkerDraft.trim());
+                        }
+                        setRenamingMarkerId(null);
+                      } else if (e.key === "Escape") {
+                        setRenamingMarkerId(null);
+                      }
+                    }}
+                    className="absolute top-0.5 -ml-2 z-40 w-24 px-1 py-0 text-[10px] bg-zinc-950 border border-[#28B8DD] rounded text-zinc-100 outline-none"
+                  />
+                ) : (
                   <button
                     key={m.id}
                     type="button"
@@ -1130,23 +1353,31 @@ export function TimelinePanel() {
                       e.stopPropagation();
                       setPlayheadTicks(m.ticks);
                     }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingMarkerId(m.id);
+                      setRenameMarkerDraft(m.label);
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
                       removeMarker(m.id);
                     }}
-                    title={`${m.label} (${formatTimecode(m.ticks, fps)}) — Right-click to remove`}
+                    title={`${m.label} (${formatTimecode(m.ticks, fps)}) — Double-click to rename, right-click to remove`}
                     className="absolute top-1 -ml-1.5 w-3 h-3 rotate-45 bg-amber-400 border border-amber-950 hover:scale-110 transition-transform cursor-pointer z-20"
                   />
                 );
               })}
 
-              {/* Playhead head diamond pinned inside sticky ruler */}
+              {/* Playhead head diamond pinned inside sticky ruler (draggable with 12px hit area) */}
               <div
                 style={{ left: `${playheadX}px` }}
-                className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500 z-30"
+                onPointerDown={startRulerScrub}
+                title="Drag to scrub playhead"
+                className="absolute top-0 bottom-0 w-3 -ml-[5.5px] flex flex-col items-center cursor-ew-resize z-30"
               >
-                <div className="w-2.5 h-2.5 -ml-[4.5px] bg-rose-500 rotate-45 -mt-0.5" />
+                <div className="w-2.5 h-2.5 bg-rose-500 rotate-45 -mt-0.5 pointer-events-none" />
+                <div className="w-px flex-1 bg-rose-500 pointer-events-none" />
               </div>
             </div>
           </div>
@@ -1185,15 +1416,32 @@ export function TimelinePanel() {
                         : "bg-[#12161c] hover:bg-[#161b23]"
                     }`}
                   >
-                    <span
-                      className={`text-xs font-mono font-semibold ${
-                        track.kind === "video"
-                          ? "text-sky-300"
-                          : "text-emerald-300"
-                      }`}
-                    >
-                      {track.name}
-                    </span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span
+                        className={`text-xs font-mono font-semibold ${
+                          track.kind === "video"
+                            ? "text-sky-300"
+                            : "text-emerald-300"
+                        }`}
+                      >
+                        {track.name}
+                      </span>
+                      {track.id === mainTrackId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCoverEditor();
+                          }}
+                          title="Edit timeline cover frame (synced with Export)"
+                          aria-label="Edit Cover"
+                          className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[9px] text-zinc-400 hover:text-[#28B8DD] cursor-pointer"
+                        >
+                          <ImageIcon className="w-2.5 h-2.5" />
+                          <span>Cover</span>
+                        </button>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-0.5">
                       <button
@@ -1280,7 +1528,13 @@ export function TimelinePanel() {
                   <div
                     data-track-id={track.id}
                     style={{ width: `${timelineWidthPx}px` }}
-                    onClick={() => clearClipSelection()}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || e.target !== e.currentTarget) return;
+                      clearClipSelection();
+                      setPlayheadTicks(clientXToTicks(e.clientX));
+                    }}
+                    onPointerMove={handleLanePointerMove}
+                    onPointerLeave={handleLanePointerLeave}
                     onContextMenu={openEmptyLaneContextMenu}
                     onDragOver={(e) => {
                       if (
@@ -1319,6 +1573,12 @@ export function TimelinePanel() {
                         : "bg-transparent"
                     }`}
                   >
+                    {track.id === mainTrackId &&
+                      !clips.some((c) => c.trackId === track.id) && (
+                        <div className="pointer-events-none absolute inset-y-1.5 left-2 right-2 max-w-[420px] rounded border border-dashed border-zinc-700/80 bg-zinc-900/35 flex items-center justify-center px-3 text-[10px] text-zinc-500">
+                          Drop video or image here to start Main Track
+                        </div>
+                      )}
                     {trackClips.map((clip) => {
                       const left = ticksToPixels(
                         clip.startTicks,
@@ -1396,6 +1656,9 @@ export function TimelinePanel() {
                               {isLocked && (
                                 <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />
                               )}
+                              {clip.linkGroupId && (
+                                <Link2 className="w-2.5 h-2.5 text-[#28B8DD] shrink-0" />
+                              )}
                               {clip.muted && (
                                 <VolumeX className="w-2.5 h-2.5 text-red-300 shrink-0" />
                               )}
@@ -1447,11 +1710,24 @@ export function TimelinePanel() {
             />
           )}
 
-          {/* Vertical playhead line across track lanes (z-15 stays behind sticky left-0 z-20 headers) */}
+          {/* Preview Axis hover guide (separate from red playhead) */}
+          {hoverPreviewX !== null && (
+            <div
+              style={{ left: `${TRACK_HEADER_WIDTH_PX + hoverPreviewX}px` }}
+              className="pointer-events-none absolute top-7 bottom-0 w-px border-l border-dashed border-[#28B8DD]/85 z-15"
+            />
+          )}
+
+          {/* Vertical playhead line across track lanes with 12px transparent drag hit area */}
           <div
             style={{ left: `${TRACK_HEADER_WIDTH_PX + playheadX}px` }}
-            className="pointer-events-none absolute top-7 bottom-0 w-px bg-rose-500 z-15"
-          />
+            onPointerDown={startRulerScrub}
+            data-testid="playhead-drag-line"
+            title="Drag to scrub playhead"
+            className="absolute top-7 bottom-0 w-3 -ml-[5.5px] flex justify-center cursor-ew-resize z-20"
+          >
+            <div className="w-px h-full bg-rose-500 pointer-events-none" />
+          </div>
         </div>
       </div>
 

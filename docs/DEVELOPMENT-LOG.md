@@ -2,6 +2,14 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-22 — Advanced Timeline Interaction, Main Track & Editing Toolbar
+- **Playhead Interaction (`TimelinePanel.tsx`)**: Added transparent `12 px` hit strip along the full vertical playhead line and diamond head, `cursor-ew-resize`, reliable pointer capture (`pointerup`/`pointercancel`), and click-to-seek on empty track lanes.
+- **Main Track & Cover (`TimelinePanel.tsx`, `ExportModal.tsx`, `useEditorStore.ts`)**: Added minimal empty-state placeholder on `v1` (disappears when populated) and `Cover` button wired to `openCoverEditor()` → existing `ExportModal` Edit Cover flow (single authoritative `coverSettings`).
+- **Toolbar, Magnet, Snapping, Linkage & Preview Axis (`TimelinePanel.tsx`, `useEditorStore.ts`, `PreviewViewport.tsx`, `App.tsx`)**:
+  - Added distinct custom SVG icons: `MainTrackMagnetIcon` (two clip blocks with inward gap-closing arrows) and `AutoSnappingIcon` (two clip blocks with dashed vertical alignment guide). Active state `#28B8DD`, independent states.
+  - Added `Trim Left` (`Q`), `Trim Right` (`W`), `Main Track Magnet` (`P` — closes gaps on `v1` only on delete without shifting independent audio/overlay tracks), explicit `Link`/`Unlink` (`linkGroupId`) + `Linkage` (`~`), `Preview Axis` (`S` — hover-preview without mutating `playheadTicks`), and undoable double-click marker rename.
+  - Updated shortcuts in `App.tsx` (moved `S` from Split to Preview Axis; `Ctrl+B` remains Split; added `P`, `N`, `` ` ``/`~`, `Q`, `W`, `Shift+Z`).
+
 ## 2026-12-22 — Export Preview Performance & File Size Formatting Correction
 - **Root Causes Identified in `ExportModal.tsx`**:
   1. Playback fought the native `<video>` decoder by calling `setPreviewTicks` every rAF frame and re-assigning `v.currentTime` whenever drift exceeded `0.12s`.

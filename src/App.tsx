@@ -209,9 +209,30 @@ export function App() {
       } else if ((ctrl && key === "y") || (ctrl && key === "z" && e.shiftKey)) {
         e.preventDefault();
         store.redo();
-      } else if ((ctrl && key === "b") || (!ctrl && key === "s")) {
+      } else if (ctrl && key === "b") {
         e.preventDefault();
         store.splitAtPlayhead();
+      } else if (!ctrl && key === "q") {
+        e.preventDefault();
+        store.trimLeftToPlayhead();
+      } else if (!ctrl && key === "w") {
+        e.preventDefault();
+        store.trimRightToPlayhead();
+      } else if (!ctrl && key === "p") {
+        e.preventDefault();
+        store.toggleMainTrackMagnet();
+      } else if (!ctrl && key === "s") {
+        e.preventDefault();
+        store.togglePreviewAxis();
+      } else if (!ctrl && (e.key === "`" || e.key === "~")) {
+        e.preventDefault();
+        store.toggleLinkage();
+      } else if (!ctrl && e.shiftKey && key === "z") {
+        e.preventDefault();
+        const scroller = document.querySelector("[data-timeline-scroll='true']") as HTMLElement | null;
+        const w = Math.max(200, (scroller?.clientWidth ?? 1000) - 160);
+        store.fitTimelineToView(w);
+        if (scroller) scroller.scrollLeft = 0;
       } else if (ctrl && key === "d") {
         e.preventDefault();
         store.duplicateSelectedClips();
@@ -242,10 +263,10 @@ export function App() {
         store.toggleSnapping();
       } else if (e.key === "=" || e.key === "+") {
         e.preventDefault();
-        store.setPixelsPerSecond(store.pixelsPerSecond + 10);
+        store.setPixelsPerSecond(store.pixelsPerSecond * 1.25);
       } else if (e.key === "-") {
         e.preventDefault();
-        store.setPixelsPerSecond(store.pixelsPerSecond - 10);
+        store.setPixelsPerSecond(store.pixelsPerSecond / 1.25);
       }
     };
 
