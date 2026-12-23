@@ -793,4 +793,48 @@ describe("useEditorStore", () => {
     );
     expect(useEditorStore.getState().snapGuideTicks).toBe(15 * TICKS_PER_SECOND);
   });
+
+  it("evaluates proxy auto-generation eligibility and validates persisted proxy settings", async () => {
+    const { shouldAutoGenerateProxy, loadProxySettings } = await import("./useEditorStore");
+
+    // Eligible: 1080p > 720p, VFR, HEVC
+    expect(
+      shouldAutoGenerateProxy(
+        { mediaType: "video", hasVideo: true, height: 1080, isVfr: false, videoCodec: "h264" },
+        720
+      )
+    ).toBe(true);
+    expect(
+      shouldAutoGenerateProxy(
+        { mediaType: "video", hasVideo: true, height: 480, isVfr: true, videoCodec: "h264" },
+        720
+      )
+    ).toBe(true);
+    expect(
+      shouldAutoGenerateProxy(
+        { mediaType: "video", hasVideo: true, height: 720, isVfr: false, videoCodec: "hevc" },
+        720
+      )
+    ).toBe(true);
+
+    // Not eligible: audio, image, cheap 480p CFR H.264
+    expect(
+      shouldAutoGenerateProxy(
+        { mediaType: "audio", hasVideo: false, height: null, isVfr: false, videoCodec: null },
+        720
+      )
+    ).toBe(false);
+    expect(
+      shouldAutoGenerateProxy(
+        { mediaType: "video", hasVideo: true, height: 480, isVfr: false, videoCodec: "h264" },
+        720
+      )
+    ).toBe(false);
+
+    // Safe defaults returned in non-browser environment
+    const defaults = loadProxySettings();
+    expect(defaults.proxyResolution).toBe(720);
+    expect(defaults.proxyEncoder).toBe("auto");
+    expect(defaults.playbackSourceMode).toBe("auto");
+  });
 });

@@ -21,6 +21,15 @@
 - `ExportModal.tsx` and cover export continue reading `asset.filePath` directly — proxy paths never enter the export graph.
 - `resolvePlaybackMediaPath` always falls back cleanly to original media when no validated proxy is ready.
 
+## Proxy Compatibility Matrix (FFprobe Verified 2026-12-23)
+
+| Case | Source | Proxy (`720p` short-GOP QSV) | Preserved? |
+| :--- | :--- | :--- | :-: |
+| `CFR_1080p30_audio` | `1920×1080` DAR `16:9` + audio, `3.000s` | `1280×720` DAR `16:9` + audio, `3.000s` | **YES** |
+| `Portrait_1080x1920` | `1080×1920` DAR `9:16`, `3.000s` | `406×720` DAR `9:16`, `3.000s` | **YES** |
+| `Rotated_90_meta` | `1280×720` DAR `16:9`, `3.000s` | `1280×720` DAR `16:9`, `3.000s` | **YES** (no upscale) |
+| `NonSquare_SAR_16_15` | `720×576` SAR `16:15` DAR `4:3`, `3.000s` | `720×576` SAR `16:15` DAR `4:3`, `3.000s` | **YES** |
+
 ## Pending Live Native GUI Checks
 - Interactive switching `Auto` / `Proxy` / `Original` inside live WebView2 Program Monitor during playback on real 4K/long-GOP footage.
 - Total process-tree RAM (`vyro` + `msedgewebview2` + FFmpeg) during concurrent editing + proxy generation.

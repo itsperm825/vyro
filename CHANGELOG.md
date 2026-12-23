@@ -9,6 +9,13 @@ Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code bas
 - **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
 - **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
+### Added (Phase 2B Final Functional Completion — `develop/phase-2`)
+- **Persistent Proxy Settings & Automatic Import Generation**:
+  - Persisted `proxyEnabled`, `proxyAutoGenerate`, `proxyResolution`, `proxyEncoder`, `proxyOutputDir`, `playbackSourceMode`, and `lowMemoryMode` in `localStorage` (`vyro.proxy.settings.v1`) with strict value validation and safe defaults.
+  - Wired `proxyAutoGenerate` into `importMediaPaths` using `shouldAutoGenerateProxy` (enqueues `> targetHeight`, VFR, or HEVC/AV1/VP9 videos non-blockingly; skips audio, images, and cheap H.264 clips).
+  - Deduplicated proxy queue by both `assetId` and normalized source `filePath`.
+  - Verified FFprobe compatibility matrix across CFR + audio, Portrait `1080×1920`, Rotated 90° metadata, and Non-square SAR `16:15`.
+
 ### Added (Phase 2B Completion — `develop/phase-2`)
 - **Proxy Settings Modal, Real Progress & Canonical-Path Guard**:
   - Added `ProxySettingsModal.tsx` (Enable/Disable, `Auto | Proxy | Original`, `360p/540p/720p/1080p`, `Auto/QSV/CPU`, configurable storage directory, Auto-generate on import, Low RAM Mode 1-job queue).

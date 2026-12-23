@@ -88,6 +88,108 @@ import type {
 } from "../types/editor";
 
 const LAYOUT_STORAGE_KEY = "vyro.workspace.layout.v1";
+const PROXY_SETTINGS_KEY = "vyro.proxy.settings.v1";
+const DEFAULT_PROXY_OUTPUT_DIR = "D:\\VyroDev\\cache\\proxies";
+
+interface PersistedProxySettings {
+  proxyEnabled: boolean;
+  proxyAutoGenerate: boolean;
+  proxyResolution: 360 | 540 | 720 | 1080;
+  proxyEncoder: "auto" | "qsv" | "cpu";
+  proxyOutputDir: string;
+  playbackSourceMode: PlaybackSourceMode;
+  lowMemoryMode: boolean;
+}
+
+const DEFAULT_PROXY_SETTINGS: PersistedProxySettings = {
+  proxyEnabled: true,
+  proxyAutoGenerate: false,
+  proxyResolution: 720,
+  proxyEncoder: "auto",
+  proxyOutputDir: DEFAULT_PROXY_OUTPUT_DIR,
+  playbackSourceMode: "auto",
+  lowMemoryMode: true,
+};
+
+export function loadProxySettings(): PersistedProxySettings {
+  try {
+    const raw =
+      typeof localStorage !== "undefined"
+        ? localStorage.getItem(PROXY_SETTINGS_KEY)
+        : null;
+    if (!raw) return { ...DEFAULT_PROXY_SETTINGS };
+    const p = JSON.parse(raw) as Partial<PersistedProxySettings>;
+    const validRes = [360, 540, 720, 1080].includes(Number(p.proxyResolution))
+      ? (Number(p.proxyResolution) as 360 | 540 | 720 | 1080)
+      : DEFAULT_PROXY_SETTINGS.proxyResolution;
+    const validEnc =
+      p.proxyEncoder === "auto" || p.proxyEncoder === "qsv" || p.proxyEncoder === "cpu"
+        ? p.proxyEncoder
+        : DEFAULT_PROXY_SETTINGS.proxyEncoder;
+    const validMode =
+      p.playbackSourceMode === "auto" ||
+      p.playbackSourceMode === "proxy" ||
+      p.playbackSourceMode === "original"
+        ? p.playbackSourceMode
+        : DEFAULT_PROXY_SETTINGS.playbackSourceMode;
+    const dir =
+      typeof p.proxyOutputDir === "string" && p.proxyOutputDir.trim().length > 0
+        ? p.proxyOutputDir.trim()
+        : DEFAULT_PROXY_OUTPUT_DIR;
+    return {
+      proxyEnabled:
+        typeof p.proxyEnabled === "boolean"
+          ? p.proxyEnabled
+          : DEFAULT_PROXY_SETTINGS.proxyEnabled,
+      proxyAutoGenerate:
+        typeof p.proxyAutoGenerate === "boolean"
+          ? p.proxyAutoGenerate
+          : DEFAULT_PROXY_SETTINGS.proxyAutoGenerate,
+      proxyResolution: validRes,
+      proxyEncoder: validEnc,
+      proxyOutputDir: dir,
+      playbackSourceMode: validMode,
+      lowMemoryMode:
+        typeof p.lowMemoryMode === "boolean"
+          ? p.lowMemoryMode
+          : DEFAULT_PROXY_SETTINGS.lowMemoryMode,
+    };
+  } catch {
+    return { ...DEFAULT_PROXY_SETTINGS };
+  }
+}
+
+function saveProxySettings(settings: PersistedProxySettings): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(PROXY_SETTINGS_KEY, JSON.stringify(settings));
+    }
+  } catch {}
+}
+
+/**
+ * Determines whether a newly imported asset should automatically enqueue proxy generation.
+ * Skips audio, images, and small H.264 clips that already decode cheaply at or below target height.
+ */
+export function shouldAutoGenerateProxy(
+  asset: Pick<MediaAsset, "mediaType" | "hasVideo" | "height" | "isVfr" | "videoCodec">,
+  targetHeight: number
+): boolean {
+  if (asset.mediaType !== "video" || !asset.hasVideo) return false;
+  if (asset.isVfr) return true;
+  const codec = (asset.videoCodec ?? "").toLowerCase();
+  if (
+    codec.includes("hevc") ||
+    codec.includes("h265") ||
+    codec.includes("av1") ||
+    codec.includes("vp9")
+  ) {
+    return true;
+  }
+  return (asset.height ?? 0) > targetHeight;
+}
+
+const initialProxySettings = loadProxySettings();
 const SAVED_LAYOUT_STORAGE_KEY = "vyro.workspace.savedLayout.v1";
 
 export const DEFAULT_WORKSPACE_LAYOUT: WorkspaceLayout = {
@@ -707,12 +809,12 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   pixelsPerSecond: 40,
   isPlaying: false,
   previewResolution: "half",
-  proxyEnabled: true,
-  playbackSourceMode: "auto",
-  proxyResolution: 720,
-  proxyEncoder: "auto",
-  proxyOutputDir: "D:\\VyroDev\\cache\\proxies",
-  proxyAutoGenerate: false,
+  proxyEnabled: initialProxySettings.proxyEnabled,
+  playbackSourceMode: initialProxySettings.playbackSourceMode,
+  proxyResolution: initialProxySettings.proxyResolution,
+  proxyEncoder: initialProxySettings.proxyEncoder,
+  proxyOutputDir: initialProxySettings.proxyOutputDir,
+  proxyAutoGenerate: initialProxySettings.proxyAutoGenerate,
   proxyQueue: [],
   proxyActiveAssetId: null,
   proxyProgress: {},
@@ -1996,6 +2098,15 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
       get().addImportedAssets(result.imported, result.failed);
       set({ importingMedia: false });
       void get().refreshCacheStats();
+      // Non-blocking background Auto Generate for eligible newly imported video assets
+      const after = get();
+      if (after.proxyEnabled && after.proxyAutoGenerate) {
+        for (const asset of result.imported) {
+          if (shouldAutoGenerateProxy(asset, after.proxyResolution)) {
+            void get().generateAssetProxy(asset.id);
+          }
+        }
+      }
     } catch (err) {
       set({
         importingMedia: false,
@@ -2246,20 +2357,90 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   setPreviewResolution: (previewResolution) => set({ previewResolution }),
 
   setProxyEnabled: (proxyEnabled) =>
-    set({
-      proxyEnabled,
-      ...(proxyEnabled ? {} : { playbackSourceMode: "original" as const }),
+    set((s) => {
+      const nextMode = proxyEnabled ? s.playbackSourceMode : ("original" as const);
+      saveProxySettings({
+        proxyEnabled,
+        proxyAutoGenerate: s.proxyAutoGenerate,
+        proxyResolution: s.proxyResolution,
+        proxyEncoder: s.proxyEncoder,
+        proxyOutputDir: s.proxyOutputDir,
+        playbackSourceMode: nextMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { proxyEnabled, playbackSourceMode: nextMode };
     }),
 
-  setPlaybackSourceMode: (playbackSourceMode) => set({ playbackSourceMode }),
+  setPlaybackSourceMode: (playbackSourceMode) =>
+    set((s) => {
+      saveProxySettings({
+        proxyEnabled: s.proxyEnabled,
+        proxyAutoGenerate: s.proxyAutoGenerate,
+        proxyResolution: s.proxyResolution,
+        proxyEncoder: s.proxyEncoder,
+        proxyOutputDir: s.proxyOutputDir,
+        playbackSourceMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { playbackSourceMode };
+    }),
 
-  setProxyResolution: (proxyResolution) => set({ proxyResolution }),
+  setProxyResolution: (proxyResolution) =>
+    set((s) => {
+      saveProxySettings({
+        proxyEnabled: s.proxyEnabled,
+        proxyAutoGenerate: s.proxyAutoGenerate,
+        proxyResolution,
+        proxyEncoder: s.proxyEncoder,
+        proxyOutputDir: s.proxyOutputDir,
+        playbackSourceMode: s.playbackSourceMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { proxyResolution };
+    }),
 
-  setProxyEncoder: (proxyEncoder) => set({ proxyEncoder }),
+  setProxyEncoder: (proxyEncoder) =>
+    set((s) => {
+      saveProxySettings({
+        proxyEnabled: s.proxyEnabled,
+        proxyAutoGenerate: s.proxyAutoGenerate,
+        proxyResolution: s.proxyResolution,
+        proxyEncoder,
+        proxyOutputDir: s.proxyOutputDir,
+        playbackSourceMode: s.playbackSourceMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { proxyEncoder };
+    }),
 
-  setProxyOutputDir: (proxyOutputDir) => set({ proxyOutputDir }),
+  setProxyOutputDir: (proxyOutputDir) =>
+    set((s) => {
+      const clean = proxyOutputDir.trim() || DEFAULT_PROXY_OUTPUT_DIR;
+      saveProxySettings({
+        proxyEnabled: s.proxyEnabled,
+        proxyAutoGenerate: s.proxyAutoGenerate,
+        proxyResolution: s.proxyResolution,
+        proxyEncoder: s.proxyEncoder,
+        proxyOutputDir: clean,
+        playbackSourceMode: s.playbackSourceMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { proxyOutputDir: clean };
+    }),
 
-  setProxyAutoGenerate: (proxyAutoGenerate) => set({ proxyAutoGenerate }),
+  setProxyAutoGenerate: (proxyAutoGenerate) =>
+    set((s) => {
+      saveProxySettings({
+        proxyEnabled: s.proxyEnabled,
+        proxyAutoGenerate,
+        proxyResolution: s.proxyResolution,
+        proxyEncoder: s.proxyEncoder,
+        proxyOutputDir: s.proxyOutputDir,
+        playbackSourceMode: s.playbackSourceMode,
+        lowMemoryMode: s.lowMemoryMode,
+      });
+      return { proxyAutoGenerate };
+    }),
 
   setProxyProgress: (assetId, percent) =>
     set((state) => ({
@@ -2270,8 +2451,20 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
     const s = get();
     const asset = s.mediaAssets.find((a) => a.id === assetId);
     if (!asset || asset.mediaType !== "video") return;
-    // Prevent duplicate jobs targeting the same asset
-    if (s.proxyActiveAssetId === assetId || s.proxyQueue.includes(assetId)) return;
+    // Prevent duplicate jobs targeting the same asset ID OR source file path
+    const normPath = asset.filePath.toLowerCase();
+    const activeAsset = s.proxyActiveAssetId
+      ? s.mediaAssets.find((a) => a.id === s.proxyActiveAssetId)
+      : null;
+    if (activeAsset?.filePath.toLowerCase() === normPath || s.proxyActiveAssetId === assetId) {
+      return;
+    }
+    const alreadyQueued = s.proxyQueue.some((qid) => {
+      if (qid === assetId) return true;
+      const qa = s.mediaAssets.find((a) => a.id === qid);
+      return qa?.filePath.toLowerCase() === normPath;
+    });
+    if (alreadyQueued) return;
 
     // Bounded single-job FIFO queue (Low RAM Mode strictly enforces 1 concurrent FFmpeg job)
     if (s.proxyActiveAssetId !== null) {

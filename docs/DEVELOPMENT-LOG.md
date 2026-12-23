@@ -2,6 +2,12 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2B Final Functional Completion (`develop/phase-2`)
+- Implemented `loadProxySettings` / `saveProxySettings` (`vyro.proxy.settings.v1`) with validation and safe defaults; never restores obsolete active/queued job states.
+- Wired `proxyAutoGenerate` into `importMediaPaths` via `shouldAutoGenerateProxy` (eligible: `height > targetHeight`, VFR, or HEVC/AV1/VP9; skips audio/image/small H.264) and added source-path queue deduplication.
+- Verified FFprobe compatibility matrix: `CFR_1080p30_audio`, `Portrait_1080x1920`, `Rotated_90_meta`, and `NonSquare_SAR_16_15` all preserved duration, audio, DAR, and SAR cleanly.
+- Stopped before Phase 2C — awaiting user native desktop acceptance.
+
 ## 2026-12-23 — Phase 2B Proxy Pipeline Completion & Security Audit (`develop/phase-2`)
 - Hardened `src-tauri/src/proxy.rs` `remove_proxy_file_safe` with `fs::canonicalize` directory containment check (rejects spoofed `prx_*.mp4` outside approved proxy dir; verified in Rust unit test).
 - Added real FFmpeg `-progress pipe:1` streaming (`proxy:progress` event), bounded single-job FIFO queue preventing duplicate jobs (`useEditorStore.ts`), `ProxySettingsModal.tsx` (opened from `⚙` in Program Monitor header), and real proxy status badges in `MediaBrowser.tsx`.
