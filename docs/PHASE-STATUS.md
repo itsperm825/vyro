@@ -3,8 +3,9 @@
 **Audit Date:** 2026-12-23  
 **Version:** `v0.1.0` stable tag (`4d82f63`) • Active branch: `develop/phase-2`  
 **Phase 2A:** **Complete** (`ddfbcec`) — FFmpeg/hardware baseline measured + opt-in `perfTelemetry.ts`.  
-**Phase 2B:** **Complete (FFmpeg seek benchmark PASS: 44–51 ms vs 108–495 ms)** — live WebView2 GUI switching check marked `PENDING USER RUN`.  
-**Next:** Awaiting explicit user approval before starting **Phase 2C (Decoder Pooling & Seek Optimization)**.
+**Phase 2B:** **Accepted (6/6 native PASS)** • Background Export Navigation & Project Lock (`bdb810b`): **Accepted (9/9 native PASS)**.  
+**Phase 2C:** **Implemented (`SeekScheduler`, true LRU video/audio decoder pools, listener teardown, opt-in `gui_seek_ms` telemetry)** — live WebView2 before/after seek benchmarks marked `PENDING USER RUN`.  
+**Next:** Awaiting explicit user approval before starting **Phase 2D (Cache Manager & Resource Limits)**.
 
 > **Verification Standard**: Build success and unit tests alone do **not** count as full desktop verification. Features verified only by code/unit tests are explicitly classified as *Implemented but not fully verified*.
 

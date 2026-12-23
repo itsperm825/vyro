@@ -9,6 +9,10 @@ Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code bas
 - **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
 - **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
+### Added (Phase 2C — `develop/phase-2`)
+- **Decoder Pooling & Seek Optimization**: Added `src/lib/seekScheduler.ts` (`SeekScheduler` + `lruTouch`/`lruEvictOldest`), upgraded `videoPoolRef` to true LRU (`6` Low RAM / `14` default), bounded previously unbounded `audioPoolRef` (`4` / `8`), added full event-listener cleanup on eviction, and wired opt-in `gui_seek_ms` telemetry.
+- Recorded user native acceptance: Phase 2B **6/6 PASS** and Background Export Navigation & Project Lock **9/9 PASS**.
+
 ### Fixed (Background Export Navigation & Project Lock — `develop/phase-2`)
 - Fixed `Back to Home` during active export (previously hid `ExportModal` while `requestReturnHome` rejected navigation due to `activeBackgroundJobs > 0`, trapping the user in the editor).
 - Moved `exportJob` state to Zustand and mounted `<ExportModal />` + global `export:progress` listener once at app root (`App.tsx`), surviving Homepage/Editor transitions and modal close/reopen.

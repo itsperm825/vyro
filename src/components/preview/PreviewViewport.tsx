@@ -17,6 +17,14 @@ import {
   resolvePlaybackMediaPath,
 } from "../../lib/playbackEngine";
 import {
+  isPerfTelemetryEnabled,
+  recordPerfSample,
+} from "../../lib/perfTelemetry";
+import {
+  lruEvictOldest,
+  lruTouch,
+} from "../../lib/seekScheduler";
+import {
   generatePreviewFallbackUrl,
   isTauriRuntime,
   resolveAssetUrl,
@@ -314,18 +322,16 @@ export function PreviewViewport() {
   ): HTMLVideoElement => {
     let v = videoPoolRef.current.get(clipId);
     if (!v) {
-      // Low Memory Mode cap: prune idle videos if pool grows too large
+      // True LRU cap: evict least-recently-used idle decoder & release listeners
       const maxVideos = lowMemoryMode ? 6 : 14;
-      if (videoPoolRef.current.size >= maxVideos) {
-        const firstKey = videoPoolRef.current.keys().next().value;
-        if (firstKey) {
-          const old = videoPoolRef.current.get(firstKey);
-          old?.pause();
-          old?.removeAttribute("src");
-          old?.load();
-          videoPoolRef.current.delete(firstKey);
-        }
-      }
+      lruEvictOldest(videoPoolRef.current, maxVideos, (_id, old) => {
+        old.onerror = null;
+        old.onseeked = null;
+        old.onloadeddata = null;
+        old.pause();
+        old.removeAttribute("src");
+        old.load();
+      });
       v = document.createElement("video");
       v.crossOrigin = "anonymous";
       v.preload = "auto";
@@ -367,12 +373,22 @@ export function PreviewViewport() {
       v.src = srcUrl;
       v.load();
     }
+    // Promote accessed video decoder to MRU position
+    lruTouch(videoPoolRef.current, clipId, v);
     return v;
   };
 
   const getAudioEl = (clipId: string, srcUrl: string): HTMLAudioElement => {
     let a = audioPoolRef.current.get(clipId);
     if (!a) {
+      // Bounded LRU audio pool (previously unbounded)
+      const maxAudios = lowMemoryMode ? 4 : 8;
+      lruEvictOldest(audioPoolRef.current, maxAudios, (_id, old) => {
+        old.onerror = null;
+        old.pause();
+        old.removeAttribute("src");
+        old.load();
+      });
       a = document.createElement("audio");
       a.crossOrigin = "anonymous";
       a.preload = "auto";
@@ -385,6 +401,7 @@ export function PreviewViewport() {
       a.src = srcUrl;
       a.load();
     }
+    lruTouch(audioPoolRef.current, clipId, a);
     return a;
   };
 
@@ -565,6 +582,9 @@ export function PreviewViewport() {
       v.onseeked = () => {
         if (seekGenRef.current !== seekGen) return;
         const latency = Math.round(performance.now() - seekStart);
+        if (isPerfTelemetryEnabled()) {
+          recordPerfSample("gui_seek_ms", latency);
+        }
         const cur = useEditorStore.getState().playbackTelemetry;
         setPlaybackTelemetry({
           actualFps: cur?.actualFps ?? 0,

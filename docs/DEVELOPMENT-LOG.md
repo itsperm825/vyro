@@ -2,6 +2,12 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2C Decoder Pooling & Seeking Optimization (`develop/phase-2`)
+- Recorded user native acceptance: Phase 2B (**6/6 PASS**) and Background Export Navigation & Project Lock on `bdb810b` (**9/9 PASS**).
+- Added `src/lib/seekScheduler.ts` (+ `seekScheduler.test.ts`): `SeekScheduler` coalescing/stale-rejection state machine and `lruTouch`/`lruEvictOldest` helpers.
+- Upgraded `PreviewViewport.tsx`: true LRU eviction on `videoPoolRef` (`6/14`) and newly bounded `audioPoolRef` (`4/8`), full listener cleanup on eviction, and opt-in `gui_seek_ms` telemetry recording.
+- Created `docs/PHASE-2C-DECODER-ARCHITECTURE.md` and `docs/PHASE-2C-PERFORMANCE-REPORT.md`. Stopped before Phase 2D awaiting user approval.
+
 ## 2026-12-23 — Background Export Navigation & Project Lock Correction (`develop/phase-2`)
 - **Root Cause**: `ExportModal` hid itself (`setBackgrounded(true)`) and called `requestReturnHome()`, which blocked navigation when `activeBackgroundJobs > 0`. In addition, `<ExportModal />` was duplicated inside the `home` and `editor` branches, losing local job state on unmount.
 - **Fix**: Moved `exportJob` to app-level Zustand store (`useEditorStore.ts`), mounted `<ExportModal />` + global `export:progress` listener once at `App.tsx` root, allowed safe `Back to Home` during active export while keeping FFmpeg running, added circular cyan progress ring + temporary project lock on `HomePage.tsx`, and redirected clicks on the exporting project back to `ExportModal`.
