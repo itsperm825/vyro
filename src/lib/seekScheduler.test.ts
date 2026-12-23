@@ -64,4 +64,19 @@ describe("SeekScheduler & LRU decoder pool (Phase 2C)", () => {
     expect(evicted).toEqual(["c2"]);
     expect(Array.from(pool.keys())).toEqual(["c3", "c1"]);
   });
+
+  it("never evicts protected active decoders during multi-layer compositions", () => {
+    const pool = new Map<string, string>();
+    const evicted: string[] = [];
+
+    lruTouch(pool, "active_v1", "v1");
+    lruTouch(pool, "idle_v2", "v2");
+    lruTouch(pool, "active_v3", "v3");
+
+    const protectedSet = new Set(["active_v1", "active_v3"]);
+    const count = lruEvictOldest(pool, 3, (k) => evicted.push(k), protectedSet);
+    expect(count).toBe(1);
+    expect(evicted).toEqual(["idle_v2"]);
+    expect(Array.from(pool.keys())).toEqual(["active_v1", "active_v3"]);
+  });
 });

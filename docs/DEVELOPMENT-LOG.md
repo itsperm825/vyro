@@ -2,6 +2,11 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Phase 2C Final SeekScheduler Integration (`develop/phase-2`)
+- Wired per-decoder `SeekScheduler` (`seekSchedulersRef`) directly into `PreviewViewport.tsx`'s paused/scrubbing/frame-step seek path: coalesces intermediate seeks, immediately dispatches `nextTarget`, paints against `latestRenderTicksRef` on chained completions (fixing a stale-closure drop when rapid seeks coalesce), and cancels on source switch/eviction/unmount/exception.
+- Added `protectedKeys` guard to `lruEvictOldest` (`src/lib/seekScheduler.ts`) wired to `activeVisualIdsRef` and `activeAudioIdsRef` so active layers are never evicted during multi-layer compositions.
+- Added unit test for protected LRU eviction in `src/lib/seekScheduler.test.ts`. Live WebView2 seek-latency comparisons remain `PENDING USER RUN`. Stopped before Phase 2D awaiting user approval.
+
 ## 2026-12-23 — Phase 2C Decoder Pooling & Seeking Optimization (`develop/phase-2`)
 - Recorded user native acceptance: Phase 2B (**6/6 PASS**) and Background Export Navigation & Project Lock on `bdb810b` (**9/9 PASS**).
 - Added `src/lib/seekScheduler.ts` (+ `seekScheduler.test.ts`): `SeekScheduler` coalescing/stale-rejection state machine and `lruTouch`/`lruEvictOldest` helpers.

@@ -23,6 +23,7 @@ import {
 import {
   lruEvictOldest,
   lruTouch,
+  SeekScheduler,
 } from "../../lib/seekScheduler";
 import {
   generatePreviewFallbackUrl,
@@ -200,6 +201,19 @@ export function PreviewViewport() {
   const videoPoolRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const audioPoolRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const imagePoolRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const seekSchedulersRef = useRef<Map<string, SeekScheduler>>(new Map());
+  const activeVisualIdsRef = useRef<Set<string>>(new Set());
+  const activeAudioIdsRef = useRef<Set<string>>(new Set());
+  const latestRenderTicksRef = useRef<number>(0);
+
+  const getSeekScheduler = (clipId: string): SeekScheduler => {
+    let s = seekSchedulersRef.current.get(clipId);
+    if (!s) {
+      s = new SeekScheduler();
+      seekSchedulersRef.current.set(clipId, s);
+    }
+    return s;
+  };
   const streamUrlMapRef = useRef<Map<string, string>>(new Map());
   const fallbackAttemptedRef = useRef<Set<string>>(new Set());
   const seekGenRef = useRef<number>(0);
@@ -285,6 +299,8 @@ export function PreviewViewport() {
       videos.clear();
       audios.clear();
       images.clear();
+      seekSchedulersRef.current.forEach((s) => s.cancel());
+      seekSchedulersRef.current.clear();
     };
   }, []);
 
@@ -293,10 +309,15 @@ export function PreviewViewport() {
     const activeIds = new Set(clips.map((c) => c.id));
     videoPoolRef.current.forEach((v, id) => {
       if (!activeIds.has(id)) {
+        v.onerror = null;
+        v.onseeked = null;
+        v.onloadeddata = null;
         v.pause();
         v.removeAttribute("src");
         v.load();
         videoPoolRef.current.delete(id);
+        seekSchedulersRef.current.get(id)?.cancel();
+        seekSchedulersRef.current.delete(id);
       }
     });
     audioPoolRef.current.forEach((a, id) => {
@@ -322,16 +343,23 @@ export function PreviewViewport() {
   ): HTMLVideoElement => {
     let v = videoPoolRef.current.get(clipId);
     if (!v) {
-      // True LRU cap: evict least-recently-used idle decoder & release listeners
+      // True LRU cap protecting currently active visual layers from eviction
       const maxVideos = lowMemoryMode ? 6 : 14;
-      lruEvictOldest(videoPoolRef.current, maxVideos, (_id, old) => {
-        old.onerror = null;
-        old.onseeked = null;
-        old.onloadeddata = null;
-        old.pause();
-        old.removeAttribute("src");
-        old.load();
-      });
+      lruEvictOldest(
+        videoPoolRef.current,
+        maxVideos,
+        (evictedId, old) => {
+          old.onerror = null;
+          old.onseeked = null;
+          old.onloadeddata = null;
+          old.pause();
+          old.removeAttribute("src");
+          old.load();
+          seekSchedulersRef.current.get(evictedId)?.cancel();
+          seekSchedulersRef.current.delete(evictedId);
+        },
+        activeVisualIdsRef.current
+      );
       v = document.createElement("video");
       v.crossOrigin = "anonymous";
       v.preload = "auto";
@@ -370,6 +398,8 @@ export function PreviewViewport() {
       videoPoolRef.current.set(clipId, v);
       logPlayback("INIT_VIDEO", `clip=${clipId} buf=${bufferDims.width}x${bufferDims.height}`);
     } else if (v.src !== srcUrl) {
+      // Proxy/Original switch invalidates any in-flight seek safely
+      seekSchedulersRef.current.get(clipId)?.cancel();
       v.src = srcUrl;
       v.load();
     }
@@ -381,14 +411,19 @@ export function PreviewViewport() {
   const getAudioEl = (clipId: string, srcUrl: string): HTMLAudioElement => {
     let a = audioPoolRef.current.get(clipId);
     if (!a) {
-      // Bounded LRU audio pool (previously unbounded)
+      // Bounded LRU audio pool protecting currently active audio layers
       const maxAudios = lowMemoryMode ? 4 : 8;
-      lruEvictOldest(audioPoolRef.current, maxAudios, (_id, old) => {
-        old.onerror = null;
-        old.pause();
-        old.removeAttribute("src");
-        old.load();
-      });
+      lruEvictOldest(
+        audioPoolRef.current,
+        maxAudios,
+        (_id, old) => {
+          old.onerror = null;
+          old.pause();
+          old.removeAttribute("src");
+          old.load();
+        },
+        activeAudioIdsRef.current
+      );
       a = document.createElement("audio");
       a.crossOrigin = "anonymous";
       a.preload = "auto";
@@ -438,6 +473,9 @@ export function PreviewViewport() {
     const activeVideoIds = new Set(
       visualLayers.filter((l) => l.clip.mediaType === "video").map((l) => l.clip.id)
     );
+    activeVisualIdsRef.current = new Set(visualLayers.map((l) => l.clip.id));
+    activeAudioIdsRef.current = activeAudioIds;
+    latestRenderTicksRef.current = ticks;
 
     // Pause inactive audio/video elements immediately so no stale audio leaks
     videoPoolRef.current.forEach((v, id) => {
@@ -479,10 +517,12 @@ export function PreviewViewport() {
       });
     };
 
-    const paintAllLayersIfReady = () => {
-      if (!canvasRef.current || seekGenRef.current !== seekGen) return;
+    const paintAllLayersIfReady = (requireSeekGen = true) => {
+      if (!canvasRef.current) return;
+      if (requireSeekGen && seekGenRef.current !== seekGen) return;
       const curState = useEditorStore.getState();
-      const curLayers = getActiveVisualLayers(curState.clips, curState.tracks, ticks);
+      const curTicks = requireSeekGen ? ticks : latestRenderTicksRef.current;
+      const curLayers = getActiveVisualLayers(curState.clips, curState.tracks, curTicks);
       const curAssetMap = new Map(curState.mediaAssets.map((a) => [a.id, a]));
       if (curLayers.length === 0) {
         const c2 = canvasRef.current.getContext("2d");
@@ -577,33 +617,51 @@ export function PreviewViewport() {
         continue;
       }
 
-      // Paused / Scrubbing / Frame-step: seek accurately and repaint ONLY once the frame lands
+      // Paused / Scrubbing / Frame-step: route through authoritative per-decoder SeekScheduler
+      const sched = getSeekScheduler(layer.clip.id);
+      const targetTicks = Math.max(0, Math.round(layer.sourceTimeSeconds * TICKS_PER_SECOND));
       const seekStart = performance.now();
-      v.onseeked = () => {
-        if (seekGenRef.current !== seekGen) return;
-        const latency = Math.round(performance.now() - seekStart);
-        if (isPerfTelemetryEnabled()) {
-          recordPerfSample("gui_seek_ms", latency);
+
+      const dispatchSeek = (ticks: number, gen: number) => {
+        const sec = ticks / TICKS_PER_SECOND;
+        v.dataset.seekGen = String(gen);
+        v.onseeked = () => {
+          const outcome = sched.complete(gen);
+          if (outcome.stale) return;
+          if (outcome.nextTarget !== null && outcome.nextGeneration !== null) {
+            dispatchSeek(outcome.nextTarget, outcome.nextGeneration);
+            return;
+          }
+          const latency = Math.round(performance.now() - seekStart);
+          if (isPerfTelemetryEnabled()) {
+            recordPerfSample("gui_seek_ms", latency);
+          }
+          const cur = useEditorStore.getState().playbackTelemetry;
+          setPlaybackTelemetry({
+            actualFps: cur?.actualFps ?? 0,
+            droppedFrames: cur?.droppedFrames ?? 0,
+            seekLatencyMs: latency,
+            bufferWidth: canvas.width,
+            bufferHeight: canvas.height,
+            activeDecoders: videoPoolRef.current.size,
+            hardwareHint: "Local HTTP Range + WebView2 D3D11/QSV",
+          });
+          paintAllLayersIfReady(false);
+        };
+        try {
+          v.currentTime = sec;
+        } catch {
+          sched.cancel();
         }
-        const cur = useEditorStore.getState().playbackTelemetry;
-        setPlaybackTelemetry({
-          actualFps: cur?.actualFps ?? 0,
-          droppedFrames: cur?.droppedFrames ?? 0,
-          seekLatencyMs: latency,
-          bufferWidth: canvas.width,
-          bufferHeight: canvas.height,
-          activeDecoders: videoPoolRef.current.size,
-          hardwareHint: "Local HTTP Range + WebView2 D3D11/QSV",
-        });
-        paintAllLayersIfReady();
       };
 
       v.onloadeddata = () => {
         if (seekGenRef.current !== seekGen) return;
         if (Math.abs(v.currentTime - layer.sourceTimeSeconds) > 0.025) {
-          try {
-            v.currentTime = layer.sourceTimeSeconds;
-          } catch {}
+          const req = sched.request(targetTicks);
+          if (req.dispatch) {
+            dispatchSeek(req.targetTicks, req.generation);
+          }
         } else {
           paintAllLayersIfReady();
         }
@@ -611,9 +669,10 @@ export function PreviewViewport() {
 
       const drift = Math.abs(v.currentTime - layer.sourceTimeSeconds);
       if (drift > 0.025 && v.readyState >= 1) {
-        try {
-          v.currentTime = layer.sourceTimeSeconds;
-        } catch {}
+        const req = sched.request(targetTicks);
+        if (req.dispatch) {
+          dispatchSeek(req.targetTicks, req.generation);
+        }
       }
     }
 

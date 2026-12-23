@@ -122,15 +122,16 @@ export function lruTouch<K, V>(map: Map<K, V>, key: K, value: V): void {
 export function lruEvictOldest<K, V>(
   map: Map<K, V>,
   maxSize: number,
-  onEvict?: (key: K, value: V) => void
+  onEvict?: (key: K, value: V) => void,
+  protectedKeys?: Set<K>
 ): number {
   let evicted = 0;
-  while (map.size >= maxSize && map.size > 0) {
-    const oldestKey = map.keys().next().value;
-    if (oldestKey === undefined) break;
-    const val = map.get(oldestKey)!;
-    map.delete(oldestKey);
-    onEvict?.(oldestKey, val);
+  for (const key of Array.from(map.keys())) {
+    if (map.size < maxSize) break;
+    if (protectedKeys?.has(key)) continue;
+    const val = map.get(key)!;
+    map.delete(key);
+    onEvict?.(key, val);
     evicted += 1;
   }
   return evicted;

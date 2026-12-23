@@ -9,7 +9,8 @@
 - **Background Export Navigation & Project Lock (`bdb810b`):** **9/9 PASS**
 
 ## Phase 2C Automated Verification
-- `SeekScheduler` coalescing, exact final target preservation, stale callback rejection, and true LRU eviction verified in `src/lib/seekScheduler.test.ts` (**3/3 PASS**).
+- `SeekScheduler` coalescing, exact final target preservation, stale callback rejection, true LRU eviction, and `protectedKeys` active-decoder protection verified in `src/lib/seekScheduler.test.ts` (**4/4 PASS**).
+- Per-decoder `SeekScheduler` is now fully wired inside `PreviewViewport.tsx` (`seekSchedulersRef`, `activeVisualIdsRef`, `activeAudioIdsRef`, `latestRenderTicksRef`), including cancellation on Proxy/Original source switch, eviction, unmount, and seek exceptions.
 - Bounded audio LRU pool prevents unbounded `<audio>` element accumulation on long multi-track sessions.
 - Full listener teardown (`onerror`/`onseeked`/`onloadeddata`) prevents memory/handler leaks during eviction.
 
