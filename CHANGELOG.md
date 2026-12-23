@@ -9,6 +9,11 @@ Officially accepted by the user on native Windows 11 desktop (`bc7e0e6` code bas
 - **User Acceptance**: Final Timeline Regression **14/14 PASS**, Final Manual Acceptance **14/14 PASS** (Export Workspace, decimal file size formatting, end-to-end editing workflow).
 - **Scope**: Phases 1A–1G complete (shell & branding, rational timebase `35,280,000 ticks/s`, media import/FFprobe/cache, multi-track timeline + Magnet/Linkage/Snapping/Preview Axis, HTTP Range streaming playback + QSV/x264 fallback, atomic JSON persistence/autosave/crash recovery/multi-timeline, two-column Export Workspace Video/Audio/GIF/Cover).
 
+### Fixed (Background Export Navigation & Project Lock — `develop/phase-2`)
+- Fixed `Back to Home` during active export (previously hid `ExportModal` while `requestReturnHome` rejected navigation due to `activeBackgroundJobs > 0`, trapping the user in the editor).
+- Moved `exportJob` state to Zustand and mounted `<ExportModal />` + global `export:progress` listener once at app root (`App.tsx`), surviving Homepage/Editor transitions and modal close/reopen.
+- Added compact cyan circular SVG progress ring (with live `%` and emerald completion check) on the exporting project card in `HomePage.tsx`, plus temporary export project lock (`Exporting` + lock icon; clicking reopens the active/completed Export Modal instead of the editor).
+
 ### Added (Phase 2B Final Functional Completion — `develop/phase-2`)
 - **Persistent Proxy Settings & Automatic Import Generation**:
   - Persisted `proxyEnabled`, `proxyAutoGenerate`, `proxyResolution`, `proxyEncoder`, `proxyOutputDir`, `playbackSourceMode`, and `lowMemoryMode` in `localStorage` (`vyro.proxy.settings.v1`) with strict value validation and safe defaults.

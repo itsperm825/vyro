@@ -2,6 +2,11 @@
 
 Chronological record of verified milestones and recoverable checkpoints.
 
+## 2026-12-23 — Background Export Navigation & Project Lock Correction (`develop/phase-2`)
+- **Root Cause**: `ExportModal` hid itself (`setBackgrounded(true)`) and called `requestReturnHome()`, which blocked navigation when `activeBackgroundJobs > 0`. In addition, `<ExportModal />` was duplicated inside the `home` and `editor` branches, losing local job state on unmount.
+- **Fix**: Moved `exportJob` to app-level Zustand store (`useEditorStore.ts`), mounted `<ExportModal />` + global `export:progress` listener once at `App.tsx` root, allowed safe `Back to Home` during active export while keeping FFmpeg running, added circular cyan progress ring + temporary project lock on `HomePage.tsx`, and redirected clicks on the exporting project back to `ExportModal`.
+- Stopped before Phase 2C — awaiting user native desktop verification.
+
 ## 2026-12-23 — Phase 2B Final Functional Completion (`develop/phase-2`)
 - Implemented `loadProxySettings` / `saveProxySettings` (`vyro.proxy.settings.v1`) with validation and safe defaults; never restores obsolete active/queued job states.
 - Wired `proxyAutoGenerate` into `importMediaPaths` via `shouldAutoGenerateProxy` (eligible: `height > targetHeight`, VFR, or HEVC/AV1/VP9; skips audio/image/small H.264) and added source-path queue deduplication.

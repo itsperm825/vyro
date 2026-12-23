@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -29,13 +28,10 @@ import {
   cancelTimelineExport,
   chooseExportDirectoryDialog,
   exportCoverFrame,
-  isTauriRuntime,
   resolveAssetUrl,
   resolveMediaStreamUrl,
   revealProjectLocation,
   startTimelineExport,
-  type ExportProgressEvent,
-  type ExportResult,
 } from "../../lib/tauri";
 import { formatTimecode, TICKS_PER_SECOND } from "../../lib/timebase";
 import { useEditorStore } from "../../store/useEditorStore";
@@ -57,47 +53,10 @@ const GIF_FPS_OPTIONS = [10, 15, 20, 24, 30] as const;
  * Isolated progress panel so high-frequency FFmpeg `export:progress` events
  * never re-render the video preview or form controls inside ExportModal.
  */
-const ExportProgressPanel = memo(function ExportProgressPanel({
-  activeTimelineName,
-  setActiveExportBanner,
-}: {
-  activeTimelineName: string;
-  setActiveExportBanner: (
-    banner: {
-      timelineName: string;
-      percent: number;
-      outputType: string;
-      encoder: string;
-    } | null
-  ) => void;
-}) {
-  const [progress, setProgress] = useState<ExportProgressEvent | null>(null);
-  const lastBannerUpdateRef = useRef(0);
+const ExportProgressPanel = memo(function ExportProgressPanel() {
+  const progress = useEditorStore((s) => s.exportJob);
 
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let unlisten: (() => void) | undefined;
-    void listen<ExportProgressEvent>("export:progress", (ev) => {
-      setProgress(ev.payload);
-      const now = performance.now();
-      if (now - lastBannerUpdateRef.current >= 250 || ev.payload.percent >= 100) {
-        lastBannerUpdateRef.current = now;
-        setActiveExportBanner({
-          timelineName: activeTimelineName,
-          percent: ev.payload.percent,
-          outputType: ev.payload.outputType,
-          encoder: ev.payload.encoder,
-        });
-      }
-    }).then((fn) => {
-      unlisten = fn;
-    });
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, [activeTimelineName, setActiveExportBanner]);
-
-  if (!progress) {
+  if (!progress || progress.status !== "running") {
     return (
       <div className="p-2.5 rounded bg-[#0c0f13] border border-sky-800/60 flex items-center gap-2 text-[11px] text-sky-300">
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -466,6 +425,8 @@ export function ExportModal() {
   const activeModal = useEditorStore((s) => s.activeModal);
   const setActiveModal = useEditorStore((s) => s.setActiveModal);
   const projectName = useEditorStore((s) => s.projectName);
+  const currentProjectId = useEditorStore((s) => s.currentProjectId);
+  const currentProjectPath = useEditorStore((s) => s.currentProjectPath);
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
   const customAspectRatio = useEditorStore((s) => s.customAspectRatio);
   const fps = useEditorStore((s) => s.fps);
@@ -478,9 +439,19 @@ export function ExportModal() {
   const setCoverSettings = useEditorStore((s) => s.setCoverSettings);
   const exportCoverRequested = useEditorStore((s) => s.exportCoverRequested);
   const clearCoverEditorRequest = useEditorStore((s) => s.clearCoverEditorRequest);
-  const setActiveBackgroundJobs = useEditorStore((s) => s.setActiveBackgroundJobs);
-  const setActiveExportBanner = useEditorStore((s) => s.setActiveExportBanner);
+  const exportJob = useEditorStore((s) => s.exportJob);
+  const startExportJob = useEditorStore((s) => s.startExportJob);
+  const completeExportJob = useEditorStore((s) => s.completeExportJob);
+  const failExportJob = useEditorStore((s) => s.failExportJob);
+  const clearExportJob = useEditorStore((s) => s.clearExportJob);
   const requestReturnHome = useEditorStore((s) => s.requestReturnHome);
+
+  const exporting = exportJob?.status === "running";
+  const result =
+    exportJob?.status === "completed"
+      ? { outputs: exportJob.outputs, elapsedMs: exportJob.elapsedMs }
+      : null;
+  const error = exportJob?.status === "failed" ? exportJob.error : null;
 
   const activeTimelineName =
     timelines.find((t) => t.id === activeTimelineId)?.name ?? "Timeline 01";
@@ -534,11 +505,9 @@ export function ExportModal() {
   const [editCoverOpen, setEditCoverOpen] = useState(false);
   const [coverStatus, setCoverStatus] = useState<string | null>(null);
 
-  // Export job state
-  const [exporting, setExporting] = useState(false);
-  const [result, setResult] = useState<ExportResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [backgrounded, setBackgrounded] = useState(false);
+  // Local preview & transient UI error state (job state lives globally in Zustand)
+  const [localError, setLocalError] = useState<string | null>(null);
+  const backgrounded = false;
 
   const handleUserScrub = useCallback((ticks: number) => {
     setPreviewTicks(ticks);
@@ -561,16 +530,14 @@ export function ExportModal() {
   }, []);
 
   useEffect(() => {
-    if (activeModal === "export" && !exporting) {
+    if (activeModal === "export" && !exporting && exportJob?.status !== "completed") {
       setFileName(defaultBase);
       setOutFps(fps);
-      setError(null);
-      setResult(null);
+      setLocalError(null);
       setPreviewTicks(0);
       setSeekSignal((s) => s + 1);
       setPreviewPlaying(false);
       setExportedPreviewPath(null);
-      setBackgrounded(false);
       setCoverStatus(null);
       if (exportCoverRequested) {
         setEditCoverOpen(true);
@@ -635,7 +602,7 @@ export function ExportModal() {
       const picked = await chooseExportDirectoryDialog();
       if (picked) setDestDir(picked);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLocalError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -659,10 +626,26 @@ export function ExportModal() {
     // Pause preview by default to avoid GPU/decoder contention with FFmpeg
     setPreviewPlaying(false);
     setExportedPreviewPath(null);
-    setExporting(true);
-    setError(null);
-    setResult(null);
-    setActiveBackgroundJobs(1);
+    setLocalError(null);
+
+    const initialOutputType = exportVideo ? "video" : exportAudio ? "audio" : "gif";
+    startExportJob({
+      jobId: `exp_${Date.now().toString(36)}`,
+      projectId: currentProjectId || "",
+      projectPath: currentProjectPath || "",
+      projectName,
+      timelineId: activeTimelineId,
+      timelineName: activeTimelineName,
+      status: "running",
+      percent: 0,
+      outputType: initialOutputType,
+      encoder: encoderMode === "cpu" ? "libx264" : "h264_qsv",
+      elapsedMs: 0,
+      fps: 0,
+      speed: "0x",
+      outputs: [],
+      error: null,
+    });
 
     const req = {
       timelineName: activeTimelineName,
@@ -724,8 +707,7 @@ export function ExportModal() {
 
     try {
       const res = await startTimelineExport(req);
-      setResult(res);
-      setActiveExportBanner(null);
+      completeExportJob(res.outputs, res.elapsedMs);
       const completedVideo = res.outputs.find((o) => o.outputType === "video");
       if (completedVideo) {
         setExportedPreviewPath(completedVideo.outputPath);
@@ -733,11 +715,9 @@ export function ExportModal() {
         setSeekSignal((s) => s + 1);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setActiveExportBanner(null);
-    } finally {
-      setExporting(false);
-      setActiveBackgroundJobs(0);
+      const msg = err instanceof Error ? err.message : String(err);
+      const cancelled = msg.toLowerCase().includes("cancel");
+      failExportJob(msg, cancelled);
     }
   };
 
@@ -1202,17 +1182,12 @@ export function ExportModal() {
               )}
             </div>
 
-            {exporting && (
-              <ExportProgressPanel
-                activeTimelineName={activeTimelineName}
-                setActiveExportBanner={setActiveExportBanner}
-              />
-            )}
+            {exporting && <ExportProgressPanel />}
 
-            {error && (
+            {(error || localError) && (
               <div className="p-2.5 rounded bg-red-950/50 border border-red-800/60 text-red-200 text-[11px] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
+                <span>{error ?? localError}</span>
               </div>
             )}
 
@@ -1271,7 +1246,7 @@ export function ExportModal() {
               <button
                 type="button"
                 onClick={() => {
-                  setBackgrounded(true);
+                  setActiveModal(null);
                   void requestReturnHome();
                 }}
                 className="px-3 py-1.5 rounded text-xs bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 cursor-pointer"
@@ -1300,10 +1275,13 @@ export function ExportModal() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveModal(null)}
+                onClick={() => {
+                  clearExportJob();
+                  setActiveModal(null);
+                }}
                 className="px-3.5 py-1.5 rounded text-xs bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
               >
-                Return to Editor
+                Close
               </button>
             </>
           ) : (

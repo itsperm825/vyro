@@ -1,6 +1,7 @@
 import {
   Activity,
   AlertTriangle,
+  Check,
   Clock,
   Cpu,
   Edit3,
@@ -8,6 +9,7 @@ import {
   FolderOpen,
   FolderSearch,
   Info,
+  Lock,
   Plus,
   Search,
   ShieldCheck,
@@ -55,6 +57,7 @@ export function HomePage() {
   const homeNotice = useEditorStore((s) => s.homeNotice);
   const dismissHomeNotice = useEditorStore((s) => s.dismissHomeNotice);
   const activeExportBanner = useEditorStore((s) => s.activeExportBanner);
+  const exportJob = useEditorStore((s) => s.exportJob);
 
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<ProjectSummary | null>(null);
@@ -337,10 +340,32 @@ export function HomePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filtered.map((project) => {
                 const thumbUrl = resolveAssetUrl(project.thumbnailPath);
+                const matchedJob =
+                  exportJob &&
+                  (exportJob.status === "running" ||
+                    exportJob.status === "completed") &&
+                  (exportJob.projectId === project.id ||
+                    (exportJob.projectPath &&
+                      exportJob.projectPath.toLowerCase() ===
+                        project.filePath.toLowerCase()))
+                    ? exportJob
+                    : null;
+                const isExportLocked = matchedJob?.status === "running";
+                const ringPct = matchedJob
+                  ? Math.min(100, Math.max(0, Math.round(matchedJob.percent)))
+                  : 0;
+                const ringCircumference = 2 * Math.PI * 16;
+                const ringDashOffset =
+                  ringCircumference * (1 - ringPct / 100);
+
                 return (
                   <div
                     key={project.id}
                     onClick={() => {
+                      if (matchedJob) {
+                        setActiveModal("export");
+                        return;
+                      }
                       if (project.exists) {
                         void openProjectByPath(project.filePath);
                       } else {
@@ -350,12 +375,18 @@ export function HomePage() {
                       }
                     }}
                     onDoubleClick={() => {
+                      if (matchedJob) {
+                        setActiveModal("export");
+                        return;
+                      }
                       if (project.exists) {
                         void openProjectByPath(project.filePath);
                       }
                     }}
                     className={`group rounded-xl overflow-hidden border transition-all cursor-pointer flex flex-col bg-[#12161d] ${
-                      project.exists
+                      isExportLocked
+                        ? "border-[#28B8DD]/70 hover:border-[#28B8DD]"
+                        : project.exists
                         ? "border-zinc-800/90 hover:border-sky-500/60"
                         : "border-amber-800/60 opacity-85 hover:border-amber-600/80"
                     }`}
@@ -373,16 +404,90 @@ export function HomePage() {
                         <Film className="w-8 h-8 text-zinc-700" />
                       )}
 
-                      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-zinc-700/60 text-[10px] font-mono text-zinc-200">
-                        {project.resolutionLabel} • {project.fps} fps
-                      </span>
+                      {isExportLocked ? (
+                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#103447]/95 border border-[#28B8DD]/60 text-[10px] font-medium text-[#28B8DD]">
+                          <Lock className="w-2.5 h-2.5" />
+                          Exporting
+                        </span>
+                      ) : (
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-zinc-700/60 text-[10px] font-mono text-zinc-200">
+                          {project.resolutionLabel} • {project.fps} fps
+                        </span>
+                      )}
 
-                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 border border-zinc-700/60 text-[10px] font-mono text-zinc-200">
-                        {formatDurationShort(
-                          (project.timelineDurationTicks ?? 0) /
-                            TICKS_PER_SECOND
-                        )}
-                      </span>
+                      {matchedJob ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveModal("export");
+                          }}
+                          title={
+                            matchedJob.status === "completed"
+                              ? "Export complete — click to view output"
+                              : `Exporting ${matchedJob.outputType.toUpperCase()} (${matchedJob.encoder}) — ${ringPct}% (click to reopen)`
+                          }
+                          aria-label={
+                            matchedJob.status === "completed"
+                              ? "Open completed export"
+                              : `Reopen export progress (${ringPct}%)`
+                          }
+                          className="absolute bottom-2 right-2 w-10 h-10 rounded-full bg-black/85 hover:bg-black flex items-center justify-center cursor-pointer shadow-lg border border-zinc-800/90"
+                        >
+                          <svg
+                            viewBox="0 0 40 40"
+                            className="w-10 h-10 -rotate-90"
+                          >
+                            <circle
+                              cx="20"
+                              cy="20"
+                              r="16"
+                              fill="none"
+                              stroke="rgba(255,255,255,0.14)"
+                              strokeWidth="3"
+                            />
+                            <circle
+                              cx="20"
+                              cy="20"
+                              r="16"
+                              fill="none"
+                              stroke={
+                                matchedJob.status === "completed"
+                                  ? "#34d399"
+                                  : "#28B8DD"
+                              }
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              strokeDasharray={ringCircumference}
+                              strokeDashoffset={
+                                matchedJob.status === "completed"
+                                  ? 0
+                                  : ringDashOffset
+                              }
+                            />
+                          </svg>
+                          <span
+                            className={`absolute text-[9px] font-mono font-bold ${
+                              matchedJob.status === "completed"
+                                ? "text-emerald-300"
+                                : "text-[#28B8DD]"
+                            }`}
+                          >
+                            {matchedJob.status === "completed" ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              `${ringPct}%`
+                            )}
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 border border-zinc-700/60 text-[10px] font-mono text-zinc-200">
+                          {formatDurationShort(
+                            (project.timelineDurationTicks ?? 0) /
+                              TICKS_PER_SECOND
+                          )}
+                        </span>
+                      )}
 
                       {!project.exists && (
                         <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/90 border border-amber-600/60 text-[10px] font-medium text-amber-200">

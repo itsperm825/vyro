@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -19,7 +20,7 @@ import { WorkspaceModals } from "./components/modals/WorkspaceModals";
 import { PreviewViewport } from "./components/preview/PreviewViewport";
 import { TimelinePanel } from "./components/timeline/TimelinePanel";
 import { BRAND } from "./config/brand";
-import { isTauriRuntime } from "./lib/tauri";
+import { isTauriRuntime, type ExportProgressEvent } from "./lib/tauri";
 import { useEditorStore } from "./store/useEditorStore";
 
 class WorkspaceErrorBoundary extends Component<
@@ -275,6 +276,20 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Global export:progress listener so progress stays live even when modal is closed or on Homepage
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    void listen<ExportProgressEvent>("export:progress", (ev) => {
+      useEditorStore.getState().updateExportJobProgress(ev.payload);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
   // Re-clamp panel widths safely whenever the desktop window is resized
   useEffect(() => {
     const onResize = () => {
@@ -361,13 +376,7 @@ export function App() {
   return (
     <WorkspaceErrorBoundary>
       {view === "home" ? (
-        <>
-          <HomePage />
-          <WorkspaceModals />
-          <ExportModal />
-        <ProxySettingsModal />
-          <KeyboardShortcutsModal />
-        </>
+        <HomePage />
       ) : (
         <div className="h-screen w-screen flex flex-col bg-[#0b0d10] text-zinc-100 overflow-hidden relative">
           <TopBar />
@@ -408,10 +417,6 @@ export function App() {
             className="h-1 shrink-0 cursor-row-resize bg-transparent hover:bg-sky-500/60 active:bg-sky-500 transition-colors z-30"
           />
           <TimelinePanel />
-          <WorkspaceModals />
-          <ExportModal />
-        <ProxySettingsModal />
-          <KeyboardShortcutsModal />
           <UnsavedChangesModal />
 
           {osDragOver && (
@@ -428,6 +433,10 @@ export function App() {
           )}
         </div>
       )}
+      <WorkspaceModals />
+      <ExportModal />
+      <ProxySettingsModal />
+      <KeyboardShortcutsModal />
     </WorkspaceErrorBoundary>
   );
 }

@@ -417,6 +417,31 @@ function computeNextDuration(clips: TimelineClip[]): number {
     : BASE_TIMELINE_DURATION_TICKS;
 }
 
+export interface ActiveExportJob {
+  jobId: string;
+  projectId: string;
+  projectPath: string;
+  projectName: string;
+  timelineId: string;
+  timelineName: string;
+  status: "running" | "completed" | "failed" | "cancelled";
+  percent: number;
+  outputType: string;
+  encoder: string;
+  elapsedMs: number;
+  fps: number;
+  speed: string;
+  outputs: {
+    outputType: string;
+    outputPath: string;
+    encoderUsed: string;
+    usedCpuFallback: boolean;
+    fileSizeBytes: number;
+    durationSeconds?: number;
+  }[];
+  error: string | null;
+}
+
 export interface EditorState {
   // App navigation & project dashboard state
   view: AppView;
@@ -451,6 +476,7 @@ export interface EditorState {
     outputType: string;
     encoder: string;
   } | null;
+  exportJob: ActiveExportJob | null;
 
   // Workspace layout state
   activeSidebar: SidebarSection;
@@ -564,6 +590,21 @@ export interface EditorState {
       encoder: string;
     } | null
   ) => void;
+  startExportJob: (job: ActiveExportJob) => void;
+  updateExportJobProgress: (ev: {
+    percent: number;
+    outputType: string;
+    encoder: string;
+    elapsedMs: number;
+    fps: number;
+    speed: string;
+  }) => void;
+  completeExportJob: (
+    outputs: ActiveExportJob["outputs"],
+    elapsedMs: number
+  ) => void;
+  failExportJob: (error: string, cancelled?: boolean) => void;
+  clearExportJob: () => void;
   setFps: (fps: FpsTimebase) => void;
   setEditingProfile: (profile: EditingProfile) => void;
   setLowMemoryMode: (enabled: boolean) => void;
@@ -768,6 +809,7 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   editingProfile: "performance",
   lowMemoryMode: true,
   activeExportBanner: null,
+  exportJob: null,
 
   activeSidebar: "media",
   inspectorTab: "project",
@@ -1026,6 +1068,16 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
 
   openProjectByPath: async (filePath) => {
     const state = get();
+    // Temporary export-related project lock: reopen active export modal instead of editor
+    if (
+      state.exportJob &&
+      state.exportJob.status === "running" &&
+      state.exportJob.projectPath &&
+      state.exportJob.projectPath.toLowerCase() === filePath.toLowerCase()
+    ) {
+      set({ activeModal: "export" });
+      return false;
+    }
     if (state.view === "editor" && state.hasUnsavedChanges) {
       const savedOk = await get().saveCurrentProject({ silent: true });
       if (!savedOk) {
@@ -1366,7 +1418,10 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   requestReturnHome: async () => {
     set({ isPlaying: false });
     const state = get();
-    if (state.activeBackgroundJobs > 0) {
+    // Allow safe navigation to Homepage during background FFmpeg export;
+    // only block if some unrelated non-export background job is running.
+    const exportIsRunning = state.exportJob?.status === "running";
+    if (state.activeBackgroundJobs > 0 && !exportIsRunning) {
       set({
         timelineNotice: {
           kind: "warning",
@@ -1491,6 +1546,66 @@ export const useEditorStore = create<EditorState>((rawSet, get) => {
   setCoverSettings: (coverSettings) =>
     set({ coverSettings, hasUnsavedChanges: true }),
   setActiveExportBanner: (activeExportBanner) => set({ activeExportBanner }),
+  startExportJob: (exportJob) =>
+    set({
+      exportJob,
+      activeBackgroundJobs: 1,
+      activeExportBanner: {
+        timelineName: exportJob.timelineName,
+        percent: exportJob.percent,
+        outputType: exportJob.outputType,
+        encoder: exportJob.encoder,
+      },
+    }),
+  updateExportJobProgress: (ev) =>
+    set((state) => {
+      if (!state.exportJob || state.exportJob.status !== "running") return state;
+      return {
+        exportJob: {
+          ...state.exportJob,
+          percent: ev.percent,
+          outputType: ev.outputType,
+          encoder: ev.encoder,
+          elapsedMs: ev.elapsedMs,
+          fps: ev.fps,
+          speed: ev.speed,
+        },
+        activeExportBanner: {
+          timelineName: state.exportJob.timelineName,
+          percent: ev.percent,
+          outputType: ev.outputType,
+          encoder: ev.encoder,
+        },
+      };
+    }),
+  completeExportJob: (outputs, elapsedMs) =>
+    set((state) => ({
+      activeBackgroundJobs: 0,
+      activeExportBanner: null,
+      exportJob: state.exportJob
+        ? {
+            ...state.exportJob,
+            status: "completed",
+            percent: 100,
+            elapsedMs,
+            outputs,
+            error: null,
+          }
+        : null,
+    })),
+  failExportJob: (error, cancelled = false) =>
+    set((state) => ({
+      activeBackgroundJobs: 0,
+      activeExportBanner: null,
+      exportJob: state.exportJob
+        ? {
+            ...state.exportJob,
+            status: cancelled ? "cancelled" : "failed",
+            error: cancelled ? null : error,
+          }
+        : null,
+    })),
+  clearExportJob: () => set({ exportJob: null, activeExportBanner: null }),
   setFps: (fps) =>
     set((state) => ({
       fps,

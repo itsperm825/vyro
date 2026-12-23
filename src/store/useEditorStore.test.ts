@@ -837,4 +837,69 @@ describe("useEditorStore", () => {
     expect(defaults.proxyEncoder).toBe("auto");
     expect(defaults.playbackSourceMode).toBe("auto");
   });
+
+  it("allows safe Back to Home during active export, locks exporting project, and restores access on finish/cancel", async () => {
+    useEditorStore.setState({
+      view: "editor",
+      activeModal: "export",
+      currentProjectId: "proj_exp_1",
+      currentProjectPath: "D:\\VyroDev\\projects\\demo.vyro.json",
+      hasUnsavedChanges: false,
+      activeBackgroundJobs: 0,
+      exportJob: null,
+    });
+
+    // 1. Start active export job
+    useEditorStore.getState().startExportJob({
+      jobId: "exp_test_1",
+      projectId: "proj_exp_1",
+      projectPath: "D:\\VyroDev\\projects\\demo.vyro.json",
+      projectName: "Demo",
+      timelineId: "tl_1",
+      timelineName: "Timeline 01",
+      status: "running",
+      percent: 12,
+      outputType: "video",
+      encoder: "h264_qsv",
+      elapsedMs: 1000,
+      fps: 60,
+      speed: "2.0x",
+      outputs: [],
+      error: null,
+    });
+    expect(useEditorStore.getState().activeBackgroundJobs).toBe(1);
+
+    // 2. Back to Home succeeds while export continues running
+    const wentHome = await useEditorStore.getState().requestReturnHome();
+    expect(wentHome).toBe(true);
+    expect(useEditorStore.getState().view).toBe("home");
+    expect(useEditorStore.getState().exportJob?.status).toBe("running");
+
+    // 3. Progress continues updating while on Homepage
+    useEditorStore.getState().updateExportJobProgress({
+      percent: 58.4,
+      outputType: "video",
+      encoder: "h264_qsv",
+      elapsedMs: 4200,
+      fps: 72,
+      speed: "2.4x",
+    });
+    expect(useEditorStore.getState().exportJob?.percent).toBe(58.4);
+
+    // 4. Attempting to open the exporting project reopens Export Modal instead of editor
+    useEditorStore.setState({ activeModal: null });
+    const opened = await useEditorStore
+      .getState()
+      .openProjectByPath("D:\\VyroDev\\projects\\demo.vyro.json");
+    expect(opened).toBe(false);
+    expect(useEditorStore.getState().view).toBe("home");
+    expect(useEditorStore.getState().activeModal).toBe("export");
+
+    // 5. Completing export clears lock and preserves completion state for modal view
+    useEditorStore.getState().completeExportJob([], 8000);
+    expect(useEditorStore.getState().activeBackgroundJobs).toBe(0);
+    expect(useEditorStore.getState().exportJob?.status).toBe("completed");
+    useEditorStore.getState().clearExportJob();
+    expect(useEditorStore.getState().exportJob).toBeNull();
+  });
 });
